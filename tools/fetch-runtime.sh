@@ -35,8 +35,13 @@ WINLATOR_SHA256="ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100
 
 # Debe coincidir con applicationId de app/build.gradle.kts: la ruta absoluta
 # queda grabada dentro del ELF y no se puede corregir en el dispositivo.
+#
+# Se usa /data/user/0 y no /data/data a proposito: es la ruta canonica que
+# devuelve Context.getFilesDir() (y la que aparece en los mensajes de error de
+# Android). /data/data es un enlace simbolico al mismo sitio, pero el intérprete
+# grabado en el ELF se resuelve en el kernel y no conviene depender del enlace.
 APP_ID="com.nexora.android"
-INSTALL_ROOT="/data/data/${APP_ID}/files/runtime"
+INSTALL_ROOT="/data/user/0/${APP_ID}/files/runtime"
 BOX_INSTALL="${INSTALL_ROOT}/box64"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

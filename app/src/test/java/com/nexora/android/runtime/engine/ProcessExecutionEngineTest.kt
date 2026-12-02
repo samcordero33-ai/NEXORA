@@ -186,6 +186,10 @@ class ProcessExecutionEngineTest {
             layoutProvider = { layout() },
             abis = listOf("arm64-v8a"),
             tmpDirProvider = { "/data/app/tmp" },
+            // Las rutas del layout de prueba no existen en disco: el
+            // diagnóstico se sustituye por uno limpio porque lo que se prueba
+            // aquí es la composición del comando, no el estado del runtime.
+            preflight = { com.nexora.android.runtime.binary.RuntimePreflight.Report(emptyList(), null) },
         )
 
         engine.launch(

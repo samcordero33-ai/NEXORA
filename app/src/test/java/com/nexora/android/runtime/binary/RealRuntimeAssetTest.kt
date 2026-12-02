@@ -118,7 +118,7 @@ class RealRuntimeAssetTest {
             "box64 no apunta al interprete de NEXORA",
             containsAscii(
                 binary,
-                "/data/data/com.nexora.android/files/runtime/box64/lib/ld-linux-aarch64.so.1",
+                "/data/user/0/com.nexora.android/files/runtime/box64/lib/ld-linux-aarch64.so.1",
             ),
         )
 

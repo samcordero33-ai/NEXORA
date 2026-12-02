@@ -2,6 +2,7 @@ package com.nexora.android.runtime.engine
 
 import com.nexora.android.runtime.binary.BinaryComponent
 import com.nexora.android.runtime.binary.RuntimeLayout
+import com.nexora.android.runtime.binary.RuntimePreflight
 
 /**
  * Construye la línea de comandos real que arranca un juego.
@@ -23,6 +24,8 @@ object WineCommandBuilder {
      * @property command Línea completa, con rutas absolutas.
      * @property usingTranslator `true` si va Box64 por delante de Wine.
      * @property winePath Binario de Wine elegido (`wine64` o `wine`).
+     * @property loader Cargador glibc usado para arrancar Box64, si el paquete
+     *   lo trae. `null` = se ejecuta el binario directamente.
      * @property notes Avisos para el visor (traductor ausente, etc.).
      */
     data class Plan(
@@ -30,6 +33,7 @@ object WineCommandBuilder {
         val usingTranslator: Boolean,
         val winePath: String,
         val notes: List<String>,
+        val loader: String? = null,
     )
 
     /**
@@ -61,7 +65,21 @@ object WineCommandBuilder {
             notes += "Dispositivo x86_64: no se usa traductor, se ejecuta Wine nativo."
         }
 
+        // El cargador se invoca de forma explícita cuando está disponible:
+        //   ld-linux-aarch64.so.1 <box64> <wine> <exe>
+        // Así el arranque no depende del `PT_INTERP` grabado dentro de box64,
+        // que es una ruta absoluta fijada en el momento de empaquetar. Si el
+        // dispositivo instala el runtime en otro directorio (o el paquete se
+        // regenera con otra ruta), el binario seguiría arrancando porque el
+        // cargador se pasa como argumento y las bibliotecas se resuelven por
+        // el RUNPATH `$ORIGIN/lib`, relativo al propio ejecutable.
+        val loader = if (usingTranslator) RuntimePreflight.loaderFor(box64!!) else null
+        if (loader != null) {
+            notes += "Box64 se arranca con el cargador del paquete: ${loader.substringAfterLast('/')}"
+        }
+
         val command = buildList {
+            if (loader != null) add(loader)
             if (usingTranslator) add(box64!!)
             add(wine)
             add(exePath)
@@ -73,6 +91,7 @@ object WineCommandBuilder {
             usingTranslator = usingTranslator,
             winePath = wine,
             notes = notes,
+            loader = loader,
         )
     }
 

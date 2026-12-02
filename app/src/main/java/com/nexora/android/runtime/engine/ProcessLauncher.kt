@@ -67,3 +67,16 @@ interface ProcessLauncher {
 /** Lanza una excepción cuando el binario solicitado no existe en el dispositivo. */
 class BinaryNotInstalledException(name: String) :
     RuntimeException("No se encontró un binario capaz de ejecutar «$name».")
+
+/**
+ * El runtime está instalado, pero no se puede ejecutar.
+ *
+ * Es distinto de [BinaryNotInstalledException]: aquí los archivos existen y el
+ * problema está en cómo están (sin permiso de ejecución, intérprete ausente,
+ * binario de otra arquitectura) o en la política del sistema que impide
+ * lanzarlos. El mensaje lleva el diagnóstico concreto, no un código de error.
+ */
+class RuntimeNotExecutableException(
+    detail: String,
+    cause: Throwable? = null,
+) : RuntimeException(detail, cause)

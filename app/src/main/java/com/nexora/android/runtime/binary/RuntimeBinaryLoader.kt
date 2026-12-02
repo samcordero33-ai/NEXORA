@@ -47,13 +47,25 @@ class RuntimeBinaryLoader(
 
         root.mkdirs()
 
-        val alreadyInstalled = !force &&
+        val stampMatches = !force &&
             stampFile.isFile &&
             stampFile.readText().trim() == stamp
 
-        val report = if (alreadyInstalled) {
-            null
-        } else {
+        // El sello dice "esto ya se extrajo", pero no dice "sigue ahí". Si el
+        // usuario borró la carpeta, si Android limpió datos parcialmente o si
+        // una extracción anterior se quedó a medias, el sello miente y el
+        // lanzamiento falla con un error del sistema que no explica nada. Por
+        // eso se comprueba además que cada componente ejecutable del manifiesto
+        // exista de verdad antes de darlo por bueno.
+        var layout = RuntimeLayout.fromDisk(
+            root = root,
+            version = parsed.manifest.version,
+            entries = parsed.manifest.entries,
+        )
+        val needsRepair = stampMatches && !coversDeclared(parsed.manifest.entries, layout)
+
+        var report: InstallReport? = null
+        if (!stampMatches || needsRepair) {
             val installer = BinaryInstaller(
                 source = AssetBinarySource(context.assets, assetRoot),
                 root = root,
@@ -62,19 +74,19 @@ class RuntimeBinaryLoader(
             if (result.ok) {
                 stampFile.writeText(stamp)
             }
-            result
+            report = result
+            layout = RuntimeLayout.fromDisk(
+                root = root,
+                version = parsed.manifest.version,
+                entries = parsed.manifest.entries,
+            )
         }
-
-        val layout = RuntimeLayout.fromDisk(
-            root = root,
-            version = parsed.manifest.version,
-            entries = parsed.manifest.entries,
-        )
 
         val message = when {
             report == null -> "Runtime ya instalado (v${layout.version})"
             report.failures.isNotEmpty() ->
                 "Instalación incompleta: ${report.failures.first().reason}"
+            needsRepair -> "Runtime reparado (v${layout.version}): faltaban archivos en disco"
             layout.canLaunch -> "Runtime instalado: ${layout.installedComponents.joinToString { it.label }}"
             else -> "Manifiesto leído, pero no hay binarios empaquetados"
         }
@@ -87,6 +99,20 @@ class RuntimeBinaryLoader(
             message = message,
         )
     }
+
+    /**
+     * `true` si todos los componentes ejecutables del manifiesto están en el
+     * layout leído del disco.
+     *
+     * Solo se exigen los que declaran `executable=true`: los que no lo hacen
+     * (DXVK, Turnip) son opcionales y su ausencia no impide arrancar.
+     */
+    private fun coversDeclared(entries: List<BinaryEntry>, layout: RuntimeLayout): Boolean =
+        entries
+            .filter { it.executable }
+            .map { it.component }
+            .distinct()
+            .all { layout.has(it) }
 
     private fun readManifest(): String? = try {
         context.assets.open("$assetRoot/manifest.txt").bufferedReader().use { it.readText() }

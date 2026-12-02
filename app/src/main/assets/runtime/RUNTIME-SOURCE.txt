@@ -8,7 +8,7 @@ Componente   Box64
   Origen     Winlator 11.2 (https://github.com/brunodev85/winlator)
   Licencia   MIT (Copyright (c) 2020-2025 ptitSeb)
   Archivo    box64/box64-0.4.4-arm64.tgz
-  SHA-256    012fb26f63f07af643437accdcfab2c4f0ab2c6347b29a76bf2e178ea7f79415
+  SHA-256    2ac9f5e55a8d9ea68f2e46920954634272fb908e9b2c44626abfa7e045848db3
 
 Componente   Wine
   Versión    la incluida en Winlator 11.2 (/opt/wine)
@@ -22,8 +22,8 @@ Modificaciones introducidas por NEXORA
 box64 (MIT permite la modificacion y redistribucion):
   - Interprete ELF reapuntado con patchelf:
       /data/data/com.winlator/files/rootfs/lib/ld-linux-aarch64.so.1
-      -> /data/data/com.nexora.android/files/runtime/box64/lib/ld-linux-aarch64.so.1
-  - RUNPATH: anadido /data/data/com.nexora.android/files/runtime/box64/lib y $ORIGIN/lib.
+      -> /data/user/0/com.nexora.android/files/runtime/box64/lib/ld-linux-aarch64.so.1
+  - RUNPATH: anadido /data/user/0/com.nexora.android/files/runtime/box64/lib y $ORIGIN/lib.
   - Se anaden al paquete el cargador ld-linux-aarch64.so.1 y las bibliotecas
     glibc aarch64 (libc, libm, libresolv, libdl, libpthread) tomadas del mismo
     rootfs de Winlator.

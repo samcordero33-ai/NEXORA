@@ -265,13 +265,41 @@ class BinaryInstaller(
     }
 
     /** Marca como ejecutable el binario principal de un componente extraído. */
+    /**
+     * Permisos de un componente extraído de un archivo comprimido.
+     *
+     * El tar trae el modo original, pero Android no siempre lo conserva al
+     * escribir y el ejecutable acaba sin bit de ejecución. Se aplica explícito
+     * sobre el binario principal **y sobre el cargador ELF** que lo acompaña:
+     * el cargador también se ejecuta (lo invoca el kernel o lo invoca la app
+     * con la ruta como primer argumento) y sin `+x` falla exactamente igual que
+     * si no existiera.
+     *
+     * `setExecutable(true, false)` marca el bit para todos los usuarios, no
+     * solo para el dueño: es lo que hace `chmod 755` y lo que espera cualquier
+     * herramienta externa que inspeccione la instalación.
+     */
     private fun applyArchivePermissions(entry: BinaryEntry, targetDir: File) {
-        if (entry.binaryPath.isEmpty()) return
-        val binary = File(targetDir, entry.binaryPath)
-        if (!binary.isFile) return
-        binary.setReadable(true, true)
-        if (entry.executable) {
-            binary.setExecutable(true, true)
+        if (entry.binaryPath.isNotEmpty()) {
+            val binary = File(targetDir, entry.binaryPath)
+            if (binary.isFile) {
+                binary.setReadable(true, false)
+                if (entry.executable) {
+                    binary.setExecutable(true, false)
+                }
+            }
+        }
+
+        // Bibliotecas y cargador: lectura para todos y ejecución para el
+        // cargador, que es un ejecutable más aunque viva en `lib/`.
+        val libDir = File(targetDir, LOADER_DIR)
+        if (!libDir.isDirectory) return
+        libDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            file.setReadable(true, false)
+            if (file.name.startsWith(LOADER_PREFIX)) {
+                file.setExecutable(true, false)
+            }
         }
     }
 
@@ -283,16 +311,22 @@ class BinaryInstaller(
      * NEXORA.
      */
     private fun applyPermissions(entry: BinaryEntry, target: File) {
-        target.setReadable(true, true)
+        target.setReadable(true, false)
         target.setWritable(false, false)
         if (entry.executable) {
-            target.setExecutable(true, true)
+            target.setExecutable(true, false)
         }
     }
 
     private companion object {
         /** Sello con la huella del archivo ya extraído. */
         const val ARCHIVE_MARKER = ".nexora-archive"
+
+        /** Carpeta, dentro del componente, donde viaja el cargador ELF. */
+        const val LOADER_DIR = "lib"
+
+        /** Prefijo de los cargadores glibc (`ld-linux-aarch64.so.1`). */
+        const val LOADER_PREFIX = "ld-"
     }
 
     /** Resuelve el destino y comprueba que no se escape de [root]. */

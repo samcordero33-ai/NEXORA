@@ -1,4 +1,4 @@
-# NEXORA v0.11 — Fases 11 y 12
+# NEXORA v0.12 — Fases 11, 12 y 13
 
 **Windows Gaming Runtime for Android.**
 
@@ -88,6 +88,13 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 >    sobre archivos de `filesDir` para apps con `targetSdk >= 29`, y NEXORA
 >    declara **34**. Winlator declara **28** justo por esto. Con el parcheo
 >    hecho, el error deja de ser `ENOENT` y pasa a ser `EACCES`.
+>
+> La Fase 13 añade lo que faltaba para no quedarse a ciegas: el mensaje
+> `Cannot run program … error=2, No such file or directory` ya no se muestra
+> crudo. Antes de lanzar, `RuntimePreflight` dice **qué** falta y **dónde** —
+> ejecutable ausente, sin bit de ejecución, intérprete inexistente o `libc`
+> fuera de sitio— y, si el diagnóstico sale limpio y aun así falla, el error
+> explica que es la política de ejecución de Android y no un archivo perdido.
 >
 > Dos salidas, ninguna trivial: **bajar `targetSdk` a 28** (lo que hace
 > Winlator; incompatible con publicar en Play Store) o **mover el runtime a
@@ -1485,6 +1492,17 @@ Los únicos imports del proyecto son `android.*`, `androidx.*`,
   script mete `ld-linux-aarch64.so.1` y las cinco bibliotecas glibc que declara
   el propio binario, y una prueba verifica que el archivo existe y es ELF
   aarch64.
+
+- **Fase 13 (v0.12, esta versión):** **diagnóstico de arranque**. `ElfImage`
+  lee el `PT_INTERP` real del binario y `RuntimePreflight` comprueba, antes de
+  crear el proceso, que el ejecutable existe, es ELF de la arquitectura
+  correcta, tiene permiso de ejecución y que su intérprete y su `libc` están
+  donde dice. El arranque invoca el cargador de forma explícita
+  (`ld-linux-aarch64.so.1 box64 wine juego.exe`), así que ya no depende de la
+  ruta absoluta grabada en el binario. Los permisos se aplican con
+  `setExecutable(true, false)` sobre `box64`, `wine`, `wineserver` y el propio
+  cargador, y el instalador repara la extracción si el sello dice "al día"
+  pero faltan archivos en disco.
 - **El script falla si queda una referencia a `com.winlator`.** Un parcheo
   perdido en una futura actualización del runtime es exactamente el tipo de
   regresión silenciosa que se descubre en el móvil del usuario.

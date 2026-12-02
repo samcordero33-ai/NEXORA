@@ -254,40 +254,59 @@ class RuntimeViewModel(
             it.copy(runtime = it.runtime.copy(installing = true, error = null))
         }
         viewModelScope.launch {
-            val outcome = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                binaryLoader.ensureInstalled(force)
-            }
-            layout = outcome.layout
+            applyRuntime(refreshRuntime(force))
+        }
+    }
 
-            val declared = outcome.manifest.entries.map { it.component }.distinct()
-            val missing = declared
-                .filter { !outcome.layout.has(it) }
-                .map { it.label }
+    /**
+     * Extrae (o repara) el runtime y devuelve el resultado.
+     *
+     * Siempre en IO: son cientos de megabytes de lectura de assets y de
+     * escritura en disco.
+     */
+    private suspend fun refreshRuntime(force: Boolean): RuntimeBinaryLoader.Outcome =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            binaryLoader.ensureInstalled(force)
+        }
 
-            mutableUiState.update {
-                it.copy(
-                    runtime = RuntimeBinaryUiState(
-                        checked = true,
-                        installing = false,
-                        version = outcome.layout.version,
-                        components = outcome.layout.installedComponents.map { component -> component.label },
-                        missing = missing,
-                        canLaunch = outcome.layout.canLaunch,
-                        message = outcome.message,
-                        error = outcome.report?.failures?.firstOrNull()?.reason,
-                    ),
-                )
-            }
-            DiagnosticsLogger.shared.record(
-                level = if (outcome.layout.canLaunch) {
-                    com.nexora.android.runtime.diagnostics.DiagnosticsLevel.INFO
-                } else {
-                    com.nexora.android.runtime.diagnostics.DiagnosticsLevel.WARN
-                },
-                source = "runtime",
-                message = "${outcome.message} · ${outcome.report?.summary() ?: "sello al día"}",
+    /**
+     * Vuelca el resultado de la instalación en el estado de la UI.
+     *
+     * Lo usan tanto el botón "Instalar/Reinstalar" como la preparación del
+     * entorno, para que la tarjeta del runtime diga siempre lo mismo se llegue
+     * por donde se llegue.
+     */
+    private fun applyRuntime(outcome: RuntimeBinaryLoader.Outcome) {
+        layout = outcome.layout
+
+        val declared = outcome.manifest.entries.map { it.component }.distinct()
+        val missing = declared
+            .filter { !outcome.layout.has(it) }
+            .map { it.label }
+
+        mutableUiState.update {
+            it.copy(
+                runtime = RuntimeBinaryUiState(
+                    checked = true,
+                    installing = false,
+                    version = outcome.layout.version,
+                    components = outcome.layout.installedComponents.map { component -> component.label },
+                    missing = missing,
+                    canLaunch = outcome.layout.canLaunch,
+                    message = outcome.message,
+                    error = outcome.report?.failures?.firstOrNull()?.reason,
+                ),
             )
         }
+        DiagnosticsLogger.shared.record(
+            level = if (outcome.layout.canLaunch) {
+                com.nexora.android.runtime.diagnostics.DiagnosticsLevel.INFO
+            } else {
+                com.nexora.android.runtime.diagnostics.DiagnosticsLevel.WARN
+            },
+            source = "runtime",
+            message = "${outcome.message} · ${outcome.report?.summary() ?: "sello al día"}",
+        )
     }
 
     /**
@@ -419,6 +438,12 @@ class RuntimeViewModel(
 
         // Crea el prefijo en disco. Va en IO; el motor sigue en memoria.
         viewModelScope.launch {
+            // Antes de preparar nada se asegura el runtime: si el APK se
+            // actualizó, si faltan archivos o si una extracción anterior quedó
+            // a medias, se reextrae aquí. Sin esto el lanzamiento falla con un
+            // "No such file or directory" que no dice qué falta.
+            applyRuntime(refreshRuntime(force = false))
+
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 WinePrefix.underFilesDir(
                     filesDir = getApplication<Application>().filesDir,
