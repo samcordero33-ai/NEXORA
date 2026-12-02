@@ -16,10 +16,26 @@ android {
     defaultConfig {
         applicationId = "com.nexora.android"
         minSdk = 26
-        targetSdk = 34
+        // `targetSdk` se queda en 28 a propósito.
+        //
+        // Desde Android 10 (API 29), la política SELinux del dominio
+        // `untrusted_app` niega el permiso `execute` sobre los archivos del
+        // directorio de datos privado (`filesDir`) a toda app con
+        // `targetSdk >= 29`. Esa negativa cubre también `dlopen`, así que no se
+        // esquiva cargando los binarios como bibliotecas: Wine, Box64 y el
+        // cargador glibc tienen que ser ejecutables de verdad.
+        //
+        // Con `targetSdk = 28` el dominio sigue siendo el heredado y `execve`
+        // funciona. Es la misma decisión que toma Winlator, y por el mismo
+        // motivo. El precio es renunciar a Google Play, que de todos modos no
+        // admite emuladores de Wine. La alternativa —mover los ejecutables a
+        // `jniLibs` para que Android los instale en el directorio nativo, que
+        // sí es ejecutable con `targetSdk` moderno— está descrita en el README
+        // como trabajo pendiente.
+        targetSdk = 28
 
-        versionCode = 12
-        versionName = "0.12.0"
+        versionCode = 13
+        versionName = "0.13.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
