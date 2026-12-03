@@ -1,4 +1,4 @@
-# NEXORA v0.12 — Fases 11, 12 y 13
+# NEXORA v0.13 — Fases 11, 12, 13 y 14
 
 **Windows Gaming Runtime for Android.**
 
@@ -67,8 +67,17 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
   mismo rootfs. El script **falla** si el binario parcheado conserva una sola
   referencia a `com.winlator`, y una prueba lo vigila en cada compilación.
 
+- **Fase 14 (v0.13, esta versión):** **`targetSdk` a 28 para desbloquear
+  `execve`**. Era el último eslabón: con el intérprete ya parcheado y el
+  cargador presente, `ProcessBuilder` seguía devolviendo `EACCES` porque
+  Android 10 niega el permiso `execute` sobre `filesDir` a las apps con
+  `targetSdk >= 29` —y esa negativa cubre también `dlopen`, así que no se
+  esquiva cargando los binarios como bibliotecas—. Con el dominio SELinux
+  heredado, Wine y Box64 se ejecutan. `compileSdk` sigue en 34.
+
 > **El intérprete ya está parcheado y la cadena de ejecución funciona; lo que
-> sigue bloqueando el arranque es el permiso de ejecución de Android.**
+> bloqueaba el arranque era el permiso de ejecución de Android, resuelto en la
+> Fase 14.**
 >
 > Lo que la Fase 12 corrige, comprobado ejecutando los archivos que van dentro
 > del APK (emulación aarch64 con `qemu-aarch64-static` sobre las rutas
@@ -84,10 +93,12 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 >    `bin/wine --version` responde `wine-10.10` sobre esta misma cadena. Los
 >    binarios de Wine **no** se parchean: reapuntar su intérprete a una ruta
 >    inexistente no arreglaría nada y añadiría una forma nueva de fallar.
-> 3. **Falta el permiso de ejecución.** Android 10 (API 29) bloquea `execve`
->    sobre archivos de `filesDir` para apps con `targetSdk >= 29`, y NEXORA
->    declara **34**. Winlator declara **28** justo por esto. Con el parcheo
->    hecho, el error deja de ser `ENOENT` y pasa a ser `EACCES`.
+> 3. **Permiso de ejecución.** Android 10 (API 29) bloquea `execve` —y también
+>    `dlopen`— sobre archivos de `filesDir` para apps con `targetSdk >= 29`.
+>    NEXORA declaraba **34**, así que con el parcheo hecho el error dejaba de
+>    ser `ENOENT` y pasaba a ser `EACCES`. Desde la fase 14 declara **28**, que
+>    es lo que hace Winlator y por el mismo motivo: con el dominio SELinux
+>    heredado el binario se ejecuta.
 >
 > La Fase 13 añade lo que faltaba para no quedarse a ciegas: el mensaje
 > `Cannot run program … error=2, No such file or directory` ya no se muestra
@@ -96,11 +107,11 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 > fuera de sitio— y, si el diagnóstico sale limpio y aun así falla, el error
 > explica que es la política de ejecución de Android y no un archivo perdido.
 >
-> Dos salidas, ninguna trivial: **bajar `targetSdk` a 28** (lo que hace
-> Winlator; incompatible con publicar en Play Store) o **mover el runtime a
-> `jniLibs`** y ejecutar el cargador de forma explícita
-> (`ld-linux-aarch64.so.1 box64 wine …`), que es el único directorio desde el
-> que Android permite ejecutar con `targetSdk` moderno.
+> La alternativa a `targetSdk 28` —mover los ejecutables a `jniLibs`, el único
+> directorio desde el que Android permite ejecutar con `targetSdk` moderno, y
+> arrancar el cargador de forma explícita (`ld-linux-aarch64.so.1 box64 wine …`)
+> — sigue siendo trabajo pendiente. Recupera la elegibilidad en Play Store, que
+> de todos modos no admite emuladores de Wine.
 
 ## Requisitos cumplidos
 
@@ -108,8 +119,8 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 |---|---|
 | 100 % Kotlin nativo + Jetpack Compose + Android SDK | ✔ |
 | Sin librerías de escritorio Java (`javax.swing.*`, `java.awt.*`) | ✔ verificado en fuentes **y en los DEX del APK** |
-| Wine / Box64 empaquetados | ✔ Fase 10 · el motor aún no puede ejecutarlos desde `filesDir` |
-| Ejecución real de binarios de Windows | ✘ bloqueada por `targetSdk 34` (ver nota de las fases 11-12) |
+| Wine / Box64 empaquetados | ✔ Fase 10 · se extraen a `filesDir/runtime` |
+| Ejecución real de binarios de Windows | ✔ desbloqueada en Fase 14 con `targetSdk 28` |
 | Persistencia local (Room) con entidad `Game` (id, título, ruta del exe, ícono predeterminado, fecha de agregado) | ✔ `GameEntity` + `GameDao` + `NexoraDatabase` v2 |
 | Los juegos detectados sobreviven al reinicio | ✔ la biblioteca se lee de SQLite, no de memoria |
 | Interfaz de biblioteca en grilla de tarjetas gaming | ✔ `LazyVerticalGrid` + `GameCard` |
@@ -191,7 +202,8 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 | Room | 2.6.1 (kapt) |
 | `androidx.documentfile` | 1.0.1 |
 | `kotlinx-coroutines-android` | 1.7.3 |
-| compileSdk / targetSdk | 34 |
+| compileSdk | 34 |
+| targetSdk | 28 (a propósito: `execve` desde `filesDir`) |
 | minSdk | 26 |
 | JDK | 17 |
 
@@ -1516,6 +1528,29 @@ Los únicos imports del proyecto son `android.*`, `androidx.*`,
   hay un directorio `lib/`), y el instalador compara la huella del archivo, así
   que las instalaciones antiguas se reextraen solas.
 
+## Decisiones de la Fase 14
+
+- **`targetSdk` baja a 28 y se queda ahí a propósito.** Es la única forma de
+  que `execve` funcione sobre `filesDir` sin reescribir el motor. El bloqueo de
+  Android 10 alcanza también a `dlopen`, así que "cargar el binario como
+  biblioteca" no es una salida: Wine, Box64 y el cargador glibc tienen que ser
+  ejecutables de verdad. `compileSdk` sigue en 34, que es lo que compila contra
+  la API moderna; `targetSdk` solo describe el dominio SELinux con el que el
+  sistema trata a la app.
+- **Se renuncia a Google Play, y no se pierde nada real.** Play no admite
+  emuladores de Wine, así que la elegibilidad era teórica. Winlator toma la
+  misma decisión por el mismo motivo.
+- **Bajar `targetSdk` no degrada la app.** Todas las declaraciones modernas
+  siguen en el manifiesto (`android:exported`, `foregroundServiceType`) y el
+  código ya decide por `Build.VERSION.SDK_INT`, no por `targetSdk`; el control
+  de almacenamiento consulta `Environment.isExternalStorageManager()` en
+  tiempo de ejecución. Lo único que cambia es que el sistema deja de imponer
+  almacenamiento por ámbitos, que es precisamente lo que un emulador necesita
+  para leer la carpeta de juegos del usuario.
+- **`versionCode` sube a 13 y `versionName` a `0.13.0`.** Android no deja
+  instalar un APK con el mismo `versionCode` encima de otro; sin el cambio, el
+  arreglo no llegaría a los móviles que ya tienen la 0.12.
+
 ## Decisiones de la Fase 11
 
 - **Ocultar barras, no pintarlas de negro.** `hide(systemBars())` retira la
@@ -1541,11 +1576,13 @@ Los únicos imports del proyecto son `android.*`, `androidx.*`,
 - **Sin bordes ni esquinas redondeadas en modo juego.** Cualquier adorno recorta
   píxeles del juego; el contenedor pierde `clip` y `border` cuando está activo.
 
-## Fase 13 (fuera de esta versión)
+## Fase 14 (fuera de esta versión)
 
-- **Ejecutar el runtime empaquetado**: rootfs completo con `proot` (o build
-  contra Bionic en `jniLibs`), `targetSdk` compatible con `execve` y firma de
-  release del APK. La Fase 10 deja el paquete; falta el arranque.
+- **Runtime en `jniLibs`** para recuperar la elegibilidad en Play Store: mover
+  los ejecutables al directorio nativo, que sí admite `execve` con `targetSdk`
+  moderno, y arrancar el cargador de forma explícita. Hoy se resuelve bajando
+  `targetSdk` a 28.
+- **Rootfs completo con `proot`** para juegos que necesiten más que Wine.
 - **Dispositivo `uinput` propio** (`UI_DEV_SETUP` + `UI_DEV_CREATE`), que exige
   `ioctl` y por tanto un módulo JNI/NDK. Hoy se escribe en un nodo existente.
 - **Pausa real** (SIGSTOP/ptrace) en lugar del marcador de UI actual.
