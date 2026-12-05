@@ -1180,12 +1180,28 @@ El APK solo incluye Wine y Box64 si antes se ejecuta:
 ./tools/fetch-runtime.sh     # descarga Winlator 11.2, verifica y empaqueta (~95 MB)
 ```
 
-Los `.tgz` resultantes no se versionan (`.gitignore`); el manifiesto con las
-huellas y `RUNTIME-SOURCE.txt` sí, para que el contrato y las licencias queden
-en el repositorio.
+El `.tgz` de Wine no se versiona (`.gitignore`): pesa 89 MB sin modificar y
+GitHub rechaza archivos de más de 100 MB. El de Box64 **sí** se versiona (7 MB),
+porque es el único binario que NEXORA modifica y conviene que el parche quede
+auditado en el historial. El manifiesto con las huellas y `RUNTIME-SOURCE.txt`
+también, para que el contrato y las licencias queden en el repositorio.
 
-En cada push a `main`, GitHub Actions compila y publica el artefacto
-`NEXORA-APK` (`.github/workflows/build.yml`).
+En cada push a `main`, GitHub Actions integra el runtime con
+`tools/fetch-runtime.sh` y publica el artefacto `NEXORA-APK`
+(`.github/workflows/build.yml`). El paso "Verificar que el runtime está
+completo" falla si el manifiesto declara un asset que no existe en disco, y el
+paso "Comprobar el APK" falla si el paquete baja de 80 MB — que es exactamente
+lo que ocurría cuando el workflow compilaba sin Wine y el artefacto salía de
+22 MB.
+
+Los dos workflows usan las versiones vigentes de las actions (`checkout@v7`,
+`setup-java@v6`, `upload-artifact@v7`, `setup-android@v4`,
+`action-gh-release@v3`), todas sobre el runtime Node 24. La caché de Gradle la
+gestiona **solo** `gradle/actions/setup-gradle@v6` con `cache-provider: basic`:
+el proveedor por defecto (`enhanced`) apunta al servicio de Gradle y responde
+`400` sin credenciales de Develocity, y `setup-java` no debe usar
+`cache: gradle` a la vez, porque ambas escriben `~/.gradle` con claves
+distintas y la segunda guardada falla.
 
 ### Publicar una versión
 
