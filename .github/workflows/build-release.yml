@@ -30,19 +30,31 @@ jobs:
 
     steps:
       - name: Obtener el codigo del repositorio
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Configurar JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+          # Sin `cache: gradle` a proposito: la cache de Gradle la gestiona
+          # setup-gradle unas lineas mas abajo. Con las dos activas, ambas
+          # escriben ~/.gradle con claves distintas y la segunda guardada falla
+          # con "Failed to save cache entry".
+
+      - name: Configurar Gradle
+        # cache-provider: basic usa la cache de GitHub Actions; el valor por
+        # defecto ('enhanced') apunta al servicio de Gradle, que responde 400
+        # en un repositorio sin credenciales de Develocity.
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          validate-wrappers: true
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
@@ -95,7 +107,7 @@ jobs:
           echo "Etiqueta de la release: $TAG"
 
       - name: Guardar el APK como artefacto de la ejecucion
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: NEXORA-${{ steps.release_tag.outputs.tag }}-debug
           path: |
@@ -104,7 +116,7 @@ jobs:
           retention-days: 14
 
       - name: Publicar la release con el APK
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release_tag.outputs.tag }}
           target_commitish: ${{ github.sha }}
@@ -116,9 +128,12 @@ jobs:
             - Paquete: `com.nexora.android`
             - Archivo: `app-debug.apk`
             - Firma: certificado de depuracion (no apto para Play Store)
+            - Motor incluido: Wine 11.2 + Box64 0.4.4 ARM64 (se extraen en
+              `filesDir/runtime` al primer arranque)
 
-            Los binarios de Wine, Box64 y DXVK no se distribuyen con el APK:
-            deben instalarse aparte en `assets/runtime/` con su manifiesto.
+            El APK **si** lleva el runtime: `tools/fetch-runtime.sh` lo integra
+            antes de compilar y la release falla si falta algun asset del
+            manifiesto.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
           generate_release_notes: true

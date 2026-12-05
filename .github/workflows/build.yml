@@ -1,5 +1,14 @@
 name: Compilar APK NEXORA
 
+# Compilacion de cada push a la rama principal.
+#
+# Este workflow produce el mismo APK completo que la release: integra el
+# runtime (Wine + Box64) antes de compilar. Antes no lo hacia, y el artefacto
+# salia de 22 MB en lugar de 112 MB porque el .tgz de Wine no se versiona
+# (pesa 90 MB) y solo lo reconstruye tools/fetch-runtime.sh. El APK resultante
+# compilaba, pero en el movil no arrancaba nada: el manifiesto declaraba un
+# asset que no existia dentro del paquete.
+
 on:
   push:
     branches:
@@ -7,30 +16,135 @@ on:
       - master
   workflow_dispatch:
 
+# Un push nuevo sobre la misma rama cancela la compilacion anterior: no tiene
+# sentido gastar cinco minutos en un commit que ya esta obsoleto.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Compilar APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Obtener codigo del repositorio
-        uses: actions/checkout@v4
+      - name: Obtener el codigo del repositorio
+        uses: actions/checkout@v7
 
       - name: Configurar JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
+          distribution: temurin
           java-version: '17'
-          distribution: 'temurin'
 
+      # La cache de Gradle la gestiona setup-gradle, no setup-java. Tener las
+      # dos activas sobre ~/.gradle es lo que producia el "Failed to save cache
+      # entry": dos acciones escribiendo las mismas rutas con claves distintas.
+      #
+      # cache-provider: basic usa la cache de GitHub Actions. El valor por
+      # defecto ('enhanced') apunta al servicio de cache de Gradle, que
+      # responde 400 en un repositorio sin credenciales de Develocity.
+      #
+      # No se pasa gradle-version: el wrapper esta versionado y setup-gradle lo
+      # usa. Especificarla activaba el paso "Restore Gradle distribution", que
+      # era justo el que devolvia el 400.
       - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.2'
+          cache-provider: basic
+          validate-wrappers: true
 
-      - name: Compilar APK de NEXORA
-        run: gradle assembleDebug --stacktrace
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Publicar APK como Artefacto
-        uses: actions/upload-artifact@v4
+      - name: Dar permisos de ejecucion a Gradle
+        run: chmod +x gradlew
+
+      - name: Integrar el runtime (Wine + Box64)
+        # Sin este paso el APK compila igual, pero sin motor y con la mitad del
+        # tamano. Ver tools/fetch-runtime.sh.
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y zstd patchelf
+          ./tools/fetch-runtime.sh
+
+      - name: Verificar que el runtime esta completo
+        # El manifiesto es el contrato que lee la app. Si declara un asset que
+        # no existe en disco, el APK se instala y falla al arrancar el motor.
+        # Comprobarlo aqui convierte ese fallo silencioso en un build rojo.
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path("app/src/main/assets/runtime")
+          manifest = (root / "manifest.txt").read_text(encoding="utf-8")
+          entries = re.findall(
+              r"^asset=(.+)$\n^target=.*$\n^archive=.*$\n^binary=.*$\n"
+              r"^executable=.*$\n^sha256=(.+)$\n^size=(\d+)$",
+              manifest,
+              re.MULTILINE,
+          )
+          if not entries:
+              sys.exit("error: manifest.txt no declara ningun asset")
+
+          missing = []
+          seen = set()
+          for asset, sha, size in entries:
+              if asset in seen:
+                  continue
+              seen.add(asset)
+              path = root / asset
+              if not path.is_file():
+                  missing.append(f"{asset}: no existe")
+              elif path.stat().st_size != int(size):
+                  missing.append(
+                      f"{asset}: {path.stat().st_size} bytes, el manifiesto dice {size}"
+                  )
+              else:
+                  print(f"ok  {asset}  {int(size) // 1048576} MB")
+
+          if missing:
+              print("::error::Runtime incompleto: el APK no podria arrancar el motor")
+              for item in missing:
+                  print(f"  - {item}")
+              sys.exit(1)
+
+          print(f"Runtime completo: {len(seen)} assets")
+          PY
+
+      - name: Compilar el APK de depuracion
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Comprobar el APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK" || { echo "::error::No se genero $APK"; exit 1; }
+
+          # El APK con motor ronda los 112 MB. Por debajo de 80 MB falta el
+          # runtime, aunque el manifiesto diga lo contrario.
+          BYTES=$(stat -c%s "$APK")
+          echo "APK: $APK ($((BYTES / 1048576)) MB)"
+          if [ "$BYTES" -lt 83886080 ]; then
+            echo "::error::El APK pesa $((BYTES / 1048576)) MB: falta el runtime de Wine"
+            exit 1
+          fi
+
+          sha256sum "$APK" | tee apk-sha256.txt
+
+      - name: Publicar APK como artefacto
+        uses: actions/upload-artifact@v7
         with:
           name: NEXORA-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            apk-sha256.txt
+          retention-days: 14
