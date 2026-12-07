@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nexora.android.R
 import com.nexora.android.control.model.ControlLayout
+import com.nexora.android.control.model.ControlPreset
 import com.nexora.android.engine.input.InputEvent
 import com.nexora.android.runtime.env.Box64DynarecSize
 import com.nexora.android.runtime.env.Box64LogLevel
@@ -76,6 +77,7 @@ import com.nexora.android.runtime.env.MesaVkWinsys
 import com.nexora.android.runtime.model.RuntimeStatus
 import com.nexora.android.runtime.model.label
 import com.nexora.android.ui.components.NexoraCard
+import com.nexora.android.ui.components.RtsOverlay
 import com.nexora.android.ui.components.RuntimeLogPanel
 import com.nexora.android.ui.components.RuntimeLogSummary
 import com.nexora.android.ui.components.RuntimeMonitorCard
@@ -224,6 +226,17 @@ fun GameRunnerScreen(
     LaunchedEffect(uiState.status) {
         if (uiState.fullscreen && uiState.status is RuntimeStatus.Failed) {
             onToggleFullscreen(false)
+        }
+    }
+
+    // Al arrancar el motor se entra en modo juego una sola vez. La marca evita
+    // que salir a propósito de pantalla completa devuelva al usuario al modo
+    // inmersivo en la siguiente pausa o reanudación.
+    var autoFullscreenApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.status) {
+        if (!autoFullscreenApplied && uiState.status is RuntimeStatus.Running) {
+            autoFullscreenApplied = true
+            if (!uiState.fullscreen) onToggleFullscreen(true)
         }
     }
 
@@ -681,15 +694,29 @@ private fun GameSurface(
         }
 
         if (hudVisible) {
-            TouchControlsOverlay(
-                layout = layout,
-                gesturesEnabled = true,
-                editable = false,
-                onEvent = onGesture,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(layout.overlayOpacity.coerceIn(0f, 1f)),
-            )
+            // El perfil "Mouse RTS" tiene su propia superposición: dos botones,
+            // un trackpad y un Escape. Reutilizar el HUD genérico obligaría a
+            // dibujar botones que ese perfil no usa y a tapar el mapa con una
+            // cruceta que en un RTS no sirve para nada.
+            if (layout.preset == ControlPreset.MOUSE_RTS_CLICKS) {
+                RtsOverlay(
+                    opacity = layout.overlayOpacity.coerceIn(0f, 1f),
+                    edgeScrollEnabled = layout.edgeScrollEnabled,
+                    dragBoxEnabled = layout.dragBoxEnabled,
+                    onEvent = onGesture,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                TouchControlsOverlay(
+                    layout = layout,
+                    gesturesEnabled = true,
+                    editable = false,
+                    onEvent = onGesture,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(layout.overlayOpacity.coerceIn(0f, 1f)),
+                )
+            }
         }
 
         if (monitorVisible) {

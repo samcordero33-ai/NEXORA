@@ -71,6 +71,9 @@ import kotlinx.coroutines.launch
  *   (Fase 7).
  * @property showsDiagnostics Si la consola de diagnóstico está visible.
  * @property savesGameId Juego cuyo gestor de partidas/caché está abierto.
+ * @property gameSettingsGameId Juego cuyos ajustes avanzados están abiertos. Es
+ *   distinto de [selectedGameId], que en la Fase 16 significa "juego
+ *   seleccionado en el panel de la biblioteca".
  */
 data class ScannerUiState(
     val games: List<Game> = emptyList(),
@@ -91,6 +94,7 @@ data class ScannerUiState(
     val showsGlobalSettings: Boolean = false,
     val showsDiagnostics: Boolean = false,
     val savesGameId: String? = null,
+    val gameSettingsGameId: String? = null,
 )
 
 /**
@@ -135,6 +139,9 @@ class GameScannerViewModel(
                         games = games,
                         // Un juego borrado no puede seguir abierto en detalle.
                         selectedGameId = stillOpen,
+                        gameSettingsGameId = state.gameSettingsGameId?.takeIf { id ->
+                            games.any { it.id == id }
+                        },
                         profileRecommendation = state.profileRecommendation.takeIf { stillOpen != null },
                         profileHints = state.profileHints.takeIf { stillOpen != null },
                         customParameters = state.customParameters.takeIf { stillOpen != null },
@@ -358,6 +365,19 @@ class GameScannerViewModel(
         }
     }
 
+    /**
+     * Cambia el perfil de control desde la ficha de la biblioteca y lo guarda.
+     *
+     * Aquí no hay botón "Guardar": el desplegable de la ficha es una acción
+     * terminada, no el principio de una edición. Si el usuario elige un perfil y
+     * cierra la aplicación, la elección tiene que seguir ahí.
+     */
+    fun setControlPresetAndSave(preset: ControlPreset) {
+        setControlPreset(preset)
+        val layout = mutableUiState.value.controlLayout ?: return
+        viewModelScope.launch { controlRepository.save(layout) }
+    }
+
     private fun updateControl(action: ControlAction, transform: (HudControl) -> HudControl) {
         mutableUiState.update { state ->
             val layout = state.controlLayout ?: return@update state
@@ -465,6 +485,25 @@ class GameScannerViewModel(
         mutableUiState.update {
             it.copy(savesGameId = null)
         }
+    }
+
+    /**
+     * Abre la pantalla de ajustes avanzados del juego.
+     *
+     * Es distinta del panel de la biblioteca: allí se elige el juego y se lanza;
+     * aquí se cambian icono, perfil de rendimiento y se borra de la biblioteca.
+     * Se conserva porque esas acciones no tienen sitio en una ficha de dos
+     * columnas sin llenarla de botones.
+     */
+    fun openGameSettings(gameId: String) {
+        openGameDetail(gameId)
+        mutableUiState.update { it.copy(gameSettingsGameId = gameId) }
+    }
+
+    /** Cierra los ajustes avanzados del juego. */
+    fun closeGameSettings() {
+        saveControlLayout()
+        mutableUiState.update { it.copy(gameSettingsGameId = null) }
     }
 
     /** Cambia el icono predeterminado del juego al siguiente de la lista. */

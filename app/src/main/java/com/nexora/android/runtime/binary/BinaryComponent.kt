@@ -53,6 +53,9 @@ enum class BinaryComponent(
  *   [targetPath] en vez de copiarse como archivo suelto.
  * @property binaryPath Ejecutable principal **dentro** de [targetPath], para
  *   las entradas de tipo archivo comprimido (`bin/wine`, `box64`…).
+ * @property version Versión del componente (`0.4.4`, `11.2`…). La declara el
+ *   manifiesto y la usa la pantalla "Motor Nativo" para las píldoras. Vacía si
+ *   el manifiesto no la trae, que es el caso de los manifiestos antiguos.
  */
 data class BinaryEntry(
     val component: BinaryComponent,
@@ -63,6 +66,7 @@ data class BinaryEntry(
     val sizeBytes: Long = -1L,
     val archive: Boolean = false,
     val binaryPath: String = "",
+    val version: String = "",
 ) {
 
     /** `true` si hay una huella declarada que se pueda comparar. */

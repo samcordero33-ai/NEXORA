@@ -92,8 +92,15 @@ enum class ControlPreset(
         /** Todos los presets, en el orden en que se ofrecen. */
         val ALL: List<ControlPreset> = entries.toList()
 
-        /** Preset de fábrica para un juego recién añadido. */
-        val DEFAULT: ControlPreset = CLASSIC
+        /**
+         * Preset de fábrica para un juego recién añadido.
+         *
+         * Desde la Fase 16 es el de ratón: la ficha de la biblioteca abre con
+         * "Perfil: Mouse RTS (Solo Clics)" y es el que necesita un juego de
+         * estrategia recién escaneado. El clásico sigue disponible en el
+         * desplegable para quien juegue con teclado.
+         */
+        val DEFAULT: ControlPreset = MOUSE_RTS_CLICKS
 
         /** Traduce el identificador guardado; el de fábrica si no se reconoce. */
         fun fromId(id: String?): ControlPreset =

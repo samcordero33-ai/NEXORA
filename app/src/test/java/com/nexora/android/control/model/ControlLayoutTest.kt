@@ -20,10 +20,24 @@ import org.junit.Test
 class ControlLayoutTest {
 
     @Test
-    fun `la disposicion por defecto trae todas las acciones del perfil clasico`() {
+    fun `la disposicion por defecto es el perfil de raton`() {
         val layout = ControlLayout.defaults("game")
 
-        assertEquals(ControlPreset.CLASSIC, layout.preset)
+        // Desde la Fase 16 la ficha de la biblioteca abre con el perfil de
+        // ratón: es el que necesita un juego de estrategia recién escaneado.
+        assertEquals(ControlPreset.MOUSE_RTS_CLICKS, layout.preset)
+        assertEquals(ControlPreset.DEFAULT, layout.preset)
+        assertEquals(
+            listOf(ControlAction.CLICK_MODE, ControlAction.ESCAPE),
+            layout.controls.map { it.action },
+        )
+        assertEquals(2, layout.visibleCount)
+    }
+
+    @Test
+    fun `el perfil clasico conserva todas sus acciones`() {
+        val layout = ControlLayout.defaults("game", ControlPreset.CLASSIC)
+
         assertEquals(ControlPreset.CLASSIC.actions, layout.controls.map { it.action })
         assertTrue(layout.controlFor(ControlAction.DPAD)?.visible == true)
         assertFalse(layout.controlFor(ControlAction.JOYSTICK)?.visible == true)
@@ -45,7 +59,7 @@ class ControlLayoutTest {
 
     @Test
     fun `cambiar un boton conserva el orden de la lista`() {
-        val layout = ControlLayout.defaults("game")
+        val layout = ControlLayout.defaults("game", ControlPreset.CLASSIC)
         val moved = layout.controlFor(ControlAction.ATTACK_MOVE)!!.copy(centerX = 0.5f)
 
         val updated = layout.withControl(moved)
@@ -129,7 +143,14 @@ class ControlLayoutTest {
     fun `una accion desconocida en la base de datos se descarta sin romper la lectura`() {
         val layout = layoutFrom(
             gameId = "game",
-            profile = null,
+            profile = ControlProfileEntity(
+                gameId = "game",
+                presetId = ControlPreset.CLASSIC.id,
+                pointerMode = PointerMode.DIRECT.id,
+                overlayOpacity = ControlLayout.DEFAULT_OPACITY,
+                dragBoxEnabled = true,
+                updatedAt = 1L,
+            ),
             buttons = listOf(
                 ControlButtonEntity(
                     gameId = "game",
@@ -161,7 +182,7 @@ class ControlLayoutTest {
 
     @Test
     fun `guardar y leer devuelve la misma disposicion`() {
-        val original = ControlLayout.defaults("game")
+        val original = ControlLayout.defaults("game", ControlPreset.CLASSIC)
             .withControl(
                 HudControl(
                     action = ControlAction.CONTROL_GROUP_2,
@@ -202,14 +223,14 @@ class ControlLayoutTest {
     }
 
     @Test
-    fun `un juego sin perfil guardado usa la transparencia por defecto`() {
+    fun `un juego sin perfil guardado usa la transparencia del preset por defecto`() {
         val layout = layoutFrom(
             gameId = "game",
             profile = null,
             buttons = emptyList(),
         )
 
-        assertEquals(ControlLayout.DEFAULT_OPACITY, layout.overlayOpacity)
+        assertEquals(ControlPreset.DEFAULT.overlayOpacity, layout.overlayOpacity)
         assertTrue(layout.dragBoxEnabled)
         assertEquals(ControlPreset.DEFAULT, layout.preset)
     }
@@ -236,7 +257,7 @@ class ControlLayoutTest {
     }
 
     @Test
-    fun `un preset desconocido cae al clasico en vez de romper la lectura`() {
+    fun `un preset desconocido cae al de fabrica en vez de romper la lectura`() {
         val layout = layoutFrom(
             gameId = "game",
             profile = ControlProfileEntity(
@@ -250,9 +271,9 @@ class ControlLayoutTest {
             buttons = emptyList(),
         )
 
-        assertEquals(ControlPreset.CLASSIC, layout.preset)
+        assertEquals(ControlPreset.DEFAULT, layout.preset)
         assertEquals(PointerMode.DIRECT, layout.pointerMode)
-        assertEquals(ControlPreset.CLASSIC.actions, layout.controls.map { it.action })
+        assertEquals(ControlPreset.DEFAULT.actions, layout.controls.map { it.action })
     }
 
     // --- Identificadores ----------------------------------------------------

@@ -1,4 +1,4 @@
-# NEXORA v0.14 — Fases 11 a 15
+# NEXORA v0.15 — Fases 11 a 16
 
 **Windows Gaming Runtime for Android.**
 
@@ -85,6 +85,21 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
   acercando el cursor a los bordes. Los presets se guardan en Room (versión 6)
   y se eligen desde el editor de controles.
 
+- **Fase 16 (v0.15, esta versión):** **rediseño completo de la interfaz** en
+  Jetpack Compose para tableta horizontal. Fondo `#0B0F17`, tarjetas `#121826`,
+  acentos azul eléctrico `#1A73E8` y celeste `#38BDF8`, y un **riel de
+  navegación** fijo a la izquierda con el logo "N" y tres destinos: Biblioteca,
+  Motor Nativo y Ajustes Globales. La biblioteca pasa a **dos columnas** (lista
+  con miniaturas y borde celeste en el seleccionado, ficha con portada grande,
+  desplegable de perfil de control y botón circular de lanzar). El motor estrena
+  pantalla propia con estado real (`Instalado` / `Incompleto` / `Sin instalar`),
+  píldoras de versión de Box64 y Wine, un **log técnico** monoespaciado con
+  `[INFO]` / `[OK]` / `[ERROR]` y el botón de reinstalar. Los ajustes se
+  reducen a tres tarjetas: apariencia (brillo real de ventana y tema claro u
+  oscuro), rendimiento (RAM de 2 a 8 GB) y sistema. En partida, el perfil RTS
+  usa una superposición propia: `ESC` arriba a la izquierda, trackpad circular y
+  botones de clic derecho e izquierdo abajo a la derecha.
+
 > **El intérprete ya está parcheado y la cadena de ejecución funciona; lo que
 > bloqueaba el arranque era el permiso de ejecución de Android, resuelto en la
 > Fase 14.**
@@ -133,7 +148,7 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 | Ejecución real de binarios de Windows | ✔ desbloqueada en Fase 14 con `targetSdk 28` |
 | Persistencia local (Room) con entidad `Game` (id, título, ruta del exe, ícono predeterminado, fecha de agregado) | ✔ `GameEntity` + `GameDao` + `NexoraDatabase` v2 |
 | Los juegos detectados sobreviven al reinicio | ✔ la biblioteca se lee de SQLite, no de memoria |
-| Interfaz de biblioteca en grilla de tarjetas gaming | ✔ `LazyVerticalGrid` + `GameCard` |
+| Interfaz de biblioteca en **dos columnas** con riel de navegación (Fase 16) | ✔ `LibraryScreen` + `NexoraNavRail` |
 | Cada tarjeta: nombre, ícono, "Jugar", "Ajustes del juego" | ✔ |
 | Estado vacío limpio | ✔ |
 | Pantalla de detalle con información del ejecutable y opciones iniciales | ✔ `GameDetailScreen` |
@@ -157,6 +172,10 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 | Captura de `stdout`/`stderr` en vivo (canal acotado, auto-scroll inteligente) | ✔ `LogStreamer` + `RuntimeLogPanel` |
 | **GameRunnerScreen** que prepara el entorno antes del render | ✔ `GameRunnerScreen` + `RuntimeViewModel` |
 | Integración del HUD táctil de la Fase 5 sobre la vista de ejecución | ✔ `TouchControlsOverlay` en `GameRunnerScreen` |
+| Superposición RTS con `ESC`, trackpad circular y botones de clic (Fase 16) | ✔ `RtsOverlay` + `RtsPointer` |
+| Pantalla "Motor Nativo" con estado real del disco y log técnico | ✔ `NativeEngineScreen` + `RuntimeHealth` |
+| Ajustes Globales en tres tarjetas con brillo real y RAM 2–8 GB | ✔ `GlobalSettingsScreen` + `WindowBrightnessEffect` |
+| Migración Room aditiva 6 → 7 sin alterar datos previos | ✔ `MIGRATION_6_7` (dos `ALTER` con `DEFAULT`) |
 | Perfil **Mouse RTS (Solo Clics)** con dos botones y cámara por bordes | ✔ `ControlPreset.MOUSE_RTS_CLICKS` + `EdgeScrollController` (Fase 15) |
 | Monitor flotante técnico (FPS, RAM, temperatura estimada CPU/GPU) | ✔ `RuntimeMonitorCard` + `AndroidRuntimeMonitorSource` (`Choreographer` real, temperatura **estimada**) |
 | Lanzador honesto: falla con `BinaryNotInstalledException` cuando no hay motor | ✔ `AndroidBinaryResolver` siempre devuelve `null` |
@@ -217,6 +236,7 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 | targetSdk | 28 (a propósito: `execve` desde `filesDir`) |
 | minSdk | 26 |
 | JDK | 17 |
+| Orientación | horizontal (`screenOrientation="landscape"`) |
 
 Versiones centralizadas en `gradle/libs.versions.toml` (version catalog).
 
@@ -1646,7 +1666,58 @@ Los únicos imports del proyecto son `android.*`, `androidx.*`,
 - **Sin bordes ni esquinas redondeadas en modo juego.** Cualquier adorno recorta
   píxeles del juego; el contenedor pierde `clip` y `border` cuando está activo.
 
-## Fase 14 (fuera de esta versión)
+## Decisiones de la Fase 16
+
+- **El riel no se colapsa.** En tableta horizontal siempre hay 88 dp para él, y
+  un riel que aparece y desaparece obliga a recordar dónde estaba cada cosa.
+  Los tres destinos son fijos y el contenido hace scroll, no la navegación.
+- **La navegación sigue siendo estado.** No se añade Navigation Compose: con
+  tres destinos y cuatro pantallas superpuestas, el grafo solo aportaría una
+  dependencia más y un back stack que sincronizar a mano con los ViewModel.
+  `AppDestination` es un enum y `rememberSaveable` guarda cuál está activo.
+- **La ficha de la biblioteca es la pantalla de detalle.** No hay "lista →
+  detalle → atrás": en dos columnas el usuario ve el cambio de selección sin
+  perder de vista la lista, que es la razón de ser del diseño en tableta.
+- **El perfil por defecto pasa a ser el de ratón.** La ficha abre con "Perfil:
+  Mouse RTS (Solo Clics)" porque es lo que necesita un juego de estrategia recién
+  escaneado. El clásico sigue en el desplegable, y las filas antiguas de Room
+  conservan el suyo: la migración 5 → 6 ya escribió `presetId = 'classic'`.
+- **El estado del motor sale del disco, no del manifiesto.** `RuntimeHealth`
+  cruza las entradas ejecutables del manifiesto con lo que hay en
+  `files/runtime`. Un componente declarado pero ausente da "Incompleto" y una
+  línea `[ERROR]`; nunca "Instalado". Es la misma regla que aplica el motor al
+  lanzar, así que la pantalla no puede prometer algo distinto.
+- **El manifiesto declara la versión de cada componente.** Se añade la clave
+  `version=` a cada sección (`0.4.4`, `11.2`) y `BinaryEntry.version` la lee. La
+  alternativa —deducirla del nombre del `.tar.gz`— se rompe en cuanto alguien
+  renombre un archivo.
+- **`[tools]` y `[wine]` comparten archivo y se muestran una vez.** La pantalla
+  deduplica por `assetPath`, no por componente: son dos ejecutables del mismo
+  paquete y el usuario no debe ver "Wine" dos veces.
+- **El brillo es real y solo de la app.** `WindowManager.LayoutParams
+  .screenBrightness` afecta a esta ventana y no al sistema: bajar el brillo de
+  NEXORA no puede dejar el móvil a oscuras al salir. Se restaura al desmontar.
+- **El tema claro existe, pero NEXORA sigue naciendo oscura.** El armazón y las
+  tres pantallas nuevas usan `MaterialTheme.colorScheme` y responden al cambio;
+  las pantallas heredadas (editor de HUD, partidas, diagnóstico, panel del
+  motor) siguen sobre los tokens oscuros porque son superficies de juego.
+- **La RAM se guarda, pero el motor no la impone.** Wine no tiene un límite
+  duro de memoria por proceso que se pueda fijar desde la JVM; el valor queda
+  como preferencia del perfil. Se documenta en la propia tarjeta en vez de
+  fingir que hace algo.
+- **La superposición RTS es propia, no una variante del HUD.** El HUD genérico
+  dibuja botones de una lista; el perfil de ratón necesita un trackpad con
+  estado (dónde está el cursor), dos botones que hacen clic *en el cursor* y un
+  Escape. Mezclarlo con el HUD habría dejado una capa llena de casos
+  especiales.
+- **El cursor del trackpad se recorta un píxel antes del borde.** Un clic en el
+  último píxel caía fuera del área del juego y Wine lo interpretaba como un
+  movimiento sin destino.
+- **Al arrancar el motor se entra en modo juego una sola vez.** La marca
+  `autoFullscreenApplied` evita que salir a propósito de pantalla completa
+  devuelva al usuario al modo inmersivo en la siguiente pausa.
+
+## Fase 17 (fuera de esta versión)
 
 - **Runtime en `jniLibs`** para recuperar la elegibilidad en Play Store: mover
   los ejecutables al directorio nativo, que sí admite `execve` con `targetSdk`

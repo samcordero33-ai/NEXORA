@@ -16,6 +16,7 @@ package com.nexora.android.runtime.binary
  * sha256=9f2c…
  * executable=true
  * size=104857600
+ * version=11.2
  * ```
  *
  * Líneas vacías y comentarios (`#`) se ignoran. Una clave desconocida también:
@@ -104,6 +105,7 @@ data class RuntimeManifest(
                     sizeBytes = size,
                     archive = values["archive"]?.toBooleanStrictOrNull() ?: false,
                     binaryPath = values["binary"].orEmpty().trimStart('/'),
+                    version = values["version"].orEmpty(),
                 )
             }
 

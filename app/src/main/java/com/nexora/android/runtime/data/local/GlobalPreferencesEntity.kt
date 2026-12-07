@@ -24,12 +24,18 @@ data class GlobalPreferencesEntity(
     val autoExportLogs: Boolean,
     val defaultBackend: String,
     val updatedAt: Long,
+    /** Brillo de ventana (0,15 a 1). Columna añadida en la versión 7. */
+    val brightness: Float = 1f,
+    /** RAM asignada al motor, en GB. Columna añadida en la versión 7. */
+    val ramGb: Int = GlobalPreferences.DEFAULT_RAM_GB,
 ) {
     fun toSettings(): GlobalPreferences = GlobalPreferences(
         theme = AppTheme.fromWireValue(theme),
         animationsEnabled = animationsEnabled,
         autoExportLogs = autoExportLogs,
         defaultBackend = defaultBackend,
+        brightness = brightness,
+        ramGb = ramGb,
     )
 
     companion object {
@@ -42,6 +48,8 @@ data class GlobalPreferencesEntity(
                 autoExportLogs = settings.autoExportLogs,
                 defaultBackend = settings.defaultBackend,
                 updatedAt = now,
+                brightness = settings.brightness,
+                ramGb = settings.ramGb,
             )
     }
 }

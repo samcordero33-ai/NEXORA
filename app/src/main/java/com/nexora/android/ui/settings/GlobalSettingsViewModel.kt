@@ -62,6 +62,18 @@ class GlobalSettingsViewModel(
 
     fun setDefaultBackend(backend: String) = update { it.copy(defaultBackend = backend) }
 
+    /**
+     * Brillo de ventana, de 0,15 a 1.
+     *
+     * Se normaliza en [GlobalPreferences.normalized] y no aquí: el mismo límite
+     * tiene que valer para la UI, para la base de datos y para el efecto que lo
+     * aplica a la ventana.
+     */
+    fun setBrightness(value: Float) = update { it.copy(brightness = value) }
+
+    /** RAM asignada al motor, en GB. */
+    fun setRamGb(value: Int) = update { it.copy(ramGb = value) }
+
     fun resetAll() {
         viewModelScope.launch {
             runCatching {

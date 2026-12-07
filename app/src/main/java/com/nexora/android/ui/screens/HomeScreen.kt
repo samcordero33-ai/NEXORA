@@ -1,101 +1,55 @@
 package com.nexora.android.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.SportsEsports
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.nexora.android.R
 import com.nexora.android.control.model.ControlLayout
-import com.nexora.android.engine.DeviceInfo
-import com.nexora.android.engine.DeviceTier
-import com.nexora.android.engine.GpuVendor
 import com.nexora.android.game.model.Game
-import com.nexora.android.ui.components.GameCard
-import com.nexora.android.ui.components.NexoraCard
-import com.nexora.android.ui.components.ScanProgressCard
-import com.nexora.android.ui.components.SectionHeader
-import com.nexora.android.ui.components.StorageAccessCard
+import com.nexora.android.ui.navigation.AppDestination
+import com.nexora.android.ui.navigation.NexoraNavRail
 import com.nexora.android.ui.scanner.GameScannerViewModel
-import com.nexora.android.ui.scanner.ScannerUiState
-import com.nexora.android.ui.theme.NexoraAccent
-import com.nexora.android.ui.theme.NexoraAccentMuted
-import com.nexora.android.ui.theme.NexoraBackground
-import com.nexora.android.ui.theme.NexoraSubtitleTextStyle
-import com.nexora.android.ui.theme.NexoraTextPrimary
-import com.nexora.android.ui.theme.NexoraTextSecondary
-import com.nexora.android.ui.theme.NexoraTheme
-import com.nexora.android.ui.theme.NexoraWarning
-
-private const val BYTES_PER_GIGABYTE = 1024.0 * 1024.0 * 1024.0
-
-/** Ancho mínimo de una tarjeta de la biblioteca. */
-private val LIBRARY_CARD_MIN_WIDTH = 168.dp
-
-/** Identifica la pantalla activa para las animaciones de [NexoraHomeRoute]. */
-private enum class HomeScreen { LIBRARY, DETAIL, EDITOR, RUNNER, SETTINGS, DIAGNOSTICS, SAVES }
+import com.nexora.android.ui.screens.library.LibraryScreen
+import com.nexora.android.ui.screens.runtime.NativeEngineRoute
 
 /**
- * Ruta de la pantalla principal: une el ViewModel con las pantallas puras.
+ * Ruta raíz de NEXORA.
  *
- * Aquí viven los efectos que sí necesitan un `Context` o un ciclo de vida: el
- * selector de carpetas del sistema, la petición del permiso clásico de lectura y
- * la consulta de los datos del dispositivo.
+ * Tres destinos viven dentro del riel —biblioteca, motor y ajustes— y cuatro
+ * pantallas se abren **encima** de ellos y se cierran con atrás: ejecución,
+ * editor del HUD, partidas y ajustes avanzados del juego. La navegación sigue
+ * siendo estado, sin Navigation Compose ni back stack propio: en una app de seis
+ * pantallas, un grafo de navegación añade una dependencia y un montón de estados
+ * que hay que sincronizar a mano con los ViewModel.
  *
- * La navegación es **estado** (`ScannerUiState.*`): no hay Navigation Compose
- * ni back stack propio. Las transiciones entre pantallas se hacen con
- * [AnimatedContent] para que el cambio sea suave (Fase 7).
+ * Aquí viven los efectos que necesitan `Context` o ciclo de vida: el selector de
+ * carpetas del sistema, el permiso clásico de lectura y la relectura del acceso
+ * al almacenamiento al volver a primer plano.
  */
 @Composable
 fun NexoraHomeRoute(
@@ -104,8 +58,7 @@ fun NexoraHomeRoute(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    val deviceInfo = uiState.deviceInfo
+    val appVersion = remember(context) { readAppVersion(context) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -133,564 +86,180 @@ fun NexoraHomeRoute(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val selectedGame = remember(uiState.games, uiState.selectedGameId) {
-        uiState.selectedGameId?.let { id -> uiState.games.firstOrNull { it.id == id } }
+    val gameOf: (String?) -> Game? = { id ->
+        id?.let { wanted -> uiState.games.firstOrNull { it.id == wanted } }
     }
 
-    val editingControls = uiState.controlEditorGameId != null && selectedGame != null
+    val selectedGame = gameOf(uiState.selectedGameId)
+    val runningGame = gameOf(uiState.runningGameId)
+    val savesGame = gameOf(uiState.savesGameId)
+    val settingsGame = gameOf(uiState.gameSettingsGameId)
+    val editingGame = gameOf(uiState.controlEditorGameId)
+
     val controlLayout = uiState.controlLayout ?: ControlLayout.defaults(
         gameId = selectedGame?.id.orEmpty(),
     )
 
-    val runningGame = uiState.runningGameId?.let { id -> uiState.games.firstOrNull { it.id == id } }
-    val savesGame = uiState.savesGameId?.let { id -> uiState.games.firstOrNull { it.id == id } }
+    // Pantallas que ocupan toda la ventana. El orden importa: la ejecución manda
+    // sobre todo lo demás, porque es la única que no puede quedar tapada.
+    when {
+        runningGame != null -> {
+            GameRunnerRoute(
+                gameId = runningGame.id,
+                controlLayout = controlLayout,
+                onBack = viewModel::closeGameRunner,
+                modifier = modifier,
+            )
+            return
+        }
 
-    val target = when {
-        runningGame != null -> HomeScreen.RUNNER
-        editingControls && selectedGame != null -> HomeScreen.EDITOR
-        uiState.showsDiagnostics -> HomeScreen.DIAGNOSTICS
-        uiState.showsGlobalSettings -> HomeScreen.SETTINGS
-        savesGame != null -> HomeScreen.SAVES
-        selectedGame != null -> HomeScreen.DETAIL
-        else -> HomeScreen.LIBRARY
+        editingGame != null -> {
+            ControlEditorScreen(
+                gameName = editingGame.name,
+                layout = controlLayout,
+                onBack = viewModel::closeControlEditor,
+                onSave = viewModel::saveControlLayout,
+                onReset = viewModel::resetControlLayout,
+                onOpacityChange = viewModel::setOverlayOpacity,
+                onDragBoxChange = viewModel::setDragBoxEnabled,
+                onPresetChange = viewModel::setControlPreset,
+                onPointerModeChange = viewModel::setPointerMode,
+                onMoveControl = { action, x, y -> viewModel.moveControl(action, x, y) },
+                onResizeControl = viewModel::resizeControl,
+                onToggleVisibility = viewModel::toggleControlVisibility,
+                modifier = modifier,
+            )
+            return
+        }
+
+        savesGame != null -> {
+            SavesManagerRoute(
+                gameId = savesGame.id,
+                onBack = viewModel::closeSavesManager,
+                modifier = modifier,
+            )
+            return
+        }
+
+        settingsGame != null -> {
+            GameDetailScreen(
+                game = settingsGame,
+                onBack = viewModel::closeGameSettings,
+                profileRecommendation = uiState.profileRecommendation,
+                customParameters = uiState.customParameters,
+                onSelectProfile = { profile -> viewModel.selectProfile(settingsGame.id, profile) },
+                controlLayout = uiState.controlLayout,
+                onEditControls = { viewModel.openControlEditor(settingsGame.id) },
+                onPlay = { viewModel.requestPlay(settingsGame) },
+                onChangeIcon = { viewModel.cycleGameIcon(settingsGame.id) },
+                onCopyPath = viewModel::notifyPathCopied,
+                onRemove = { viewModel.removeGame(settingsGame.id) },
+                onOpenSaves = { viewModel.openSavesManager(settingsGame.id) },
+                modifier = modifier,
+            )
+            return
+        }
+
+        uiState.showsDiagnostics -> {
+            DiagnosticsRoute(
+                onBack = viewModel::closeDiagnostics,
+                modifier = modifier,
+            )
+            return
+        }
     }
 
-    BackHandler(enabled = runningGame != null) { viewModel.closeGameRunner() }
-    BackHandler(
-        enabled = uiState.showsDiagnostics && runningGame == null,
-    ) { viewModel.closeDiagnostics() }
-    BackHandler(
-        enabled = uiState.showsGlobalSettings && runningGame == null && !uiState.showsDiagnostics,
-    ) { viewModel.closeGlobalSettings() }
-    BackHandler(
-        enabled = savesGame != null && runningGame == null,
-    ) { viewModel.closeSavesManager() }
-    BackHandler(
-        enabled = editingControls && runningGame == null,
-    ) { viewModel.closeControlEditor() }
-    BackHandler(
-        enabled = selectedGame != null && !editingControls && runningGame == null &&
-            savesGame == null && !uiState.showsDiagnostics && !uiState.showsGlobalSettings,
-    ) { viewModel.closeGameDetail() }
+    var destination by rememberSaveable { mutableStateOf(AppDestination.START) }
 
-    AnimatedContent(
-        targetState = target,
-        transitionSpec = {
-            val forward = targetState.ordinal >= initialState.ordinal
-            val direction = if (forward) 1 else -1
-            (slideInHorizontally(initialOffsetX = { it * direction }) + fadeIn())
-                .togetherWith(slideOutHorizontally(targetOffsetX = { -it * direction }) + fadeOut())
-        },
-        label = "home-screen-transition",
+    // Atrás vuelve a la biblioteca; si ya estamos en ella, deselecciona.
+    BackHandler(enabled = destination != AppDestination.LIBRARY) {
+        destination = AppDestination.LIBRARY
+    }
+    BackHandler(enabled = destination == AppDestination.LIBRARY && selectedGame != null) {
+        viewModel.closeGameDetail()
+    }
+
+    NexoraShell(
+        destination = destination,
+        onDestinationSelected = { destination = it },
         modifier = modifier,
-    ) { screen ->
-        when (screen) {
-            HomeScreen.RUNNER -> {
-                GameRunnerRoute(
-                    gameId = runningGame!!.id,
-                    controlLayout = controlLayout,
-                    onBack = viewModel::closeGameRunner,
-                )
-            }
-            HomeScreen.EDITOR -> {
-                ControlEditorScreen(
-                    gameName = selectedGame!!.name,
-                    layout = controlLayout,
-                    onBack = viewModel::closeControlEditor,
-                    onSave = viewModel::saveControlLayout,
-                    onReset = viewModel::resetControlLayout,
-                    onOpacityChange = viewModel::setOverlayOpacity,
-                    onDragBoxChange = viewModel::setDragBoxEnabled,
-                    onPresetChange = viewModel::setControlPreset,
-                    onPointerModeChange = viewModel::setPointerMode,
-                    onMoveControl = { action, x, y -> viewModel.moveControl(action, x, y) },
-                    onResizeControl = viewModel::resizeControl,
-                    onToggleVisibility = viewModel::toggleControlVisibility,
-                )
-            }
-            HomeScreen.DETAIL -> {
-                GameDetailScreen(
-                    game = selectedGame!!,
-                    onBack = viewModel::closeGameDetail,
-                    profileRecommendation = uiState.profileRecommendation,
-                    customParameters = uiState.customParameters,
-                    onSelectProfile = { profile -> viewModel.selectProfile(selectedGame.id, profile) },
-                    controlLayout = uiState.controlLayout,
-                    onEditControls = { viewModel.openControlEditor(selectedGame.id) },
-                    onPlay = { viewModel.requestPlay(selectedGame) },
-                    onChangeIcon = { viewModel.cycleGameIcon(selectedGame.id) },
-                    onCopyPath = viewModel::notifyPathCopied,
-                    onRemove = { viewModel.removeGame(selectedGame.id) },
-                    onOpenSaves = { viewModel.openSavesManager(selectedGame.id) },
-                )
-            }
-            HomeScreen.DIAGNOSTICS -> {
-                DiagnosticsRoute(onBack = viewModel::closeDiagnostics)
-            }
-            HomeScreen.SETTINGS -> {
-                GlobalSettingsRoute(onBack = viewModel::closeGlobalSettings)
-            }
-            HomeScreen.SAVES -> {
-                SavesManagerRoute(
-                    gameId = savesGame!!.id,
-                    onBack = viewModel::closeSavesManager,
-                )
-            }
-            HomeScreen.LIBRARY -> {
-                NexoraHomeScreen(
-                    uiState = uiState,
-                    deviceInfo = deviceInfo,
-                    onOpenGame = viewModel::openGameDetail,
-                    onPlayGame = viewModel::requestPlay,
-                    onScanFolder = { folderPicker.launch(null) },
-                    onFindGames = viewModel::scanCommonDirectories,
-                    onClearLibrary = viewModel::clearLibrary,
-                    onGrantAllFilesAccess = {
-                        viewModel.allFilesAccessIntent()?.let { context.startActivity(it) }
-                    },
-                    onOpenSettings = viewModel::openGlobalSettings,
-                    onOpenDiagnostics = viewModel::openDiagnostics,
-                    onDismissMessages = viewModel::dismissMessages,
-                )
-            }
+    ) { target ->
+        when (target) {
+            AppDestination.LIBRARY -> LibraryScreen(
+                uiState = uiState,
+                selectedGame = selectedGame,
+                controlLayout = uiState.controlLayout,
+                onSelectGame = viewModel::openGameDetail,
+                onLaunch = viewModel::requestPlay,
+                onPresetChange = viewModel::setControlPresetAndSave,
+                onOpenControls = {
+                    selectedGame?.let { viewModel.openControlEditor(it.id) }
+                },
+                onOpenSaves = {
+                    selectedGame?.let { viewModel.openSavesManager(it.id) }
+                },
+                onOpenGameSettings = {
+                    selectedGame?.let { viewModel.openGameSettings(it.id) }
+                },
+                onScanFolder = { folderPicker.launch(null) },
+                onFindGames = viewModel::scanCommonDirectories,
+                onClearLibrary = viewModel::clearLibrary,
+                onGrantAllFilesAccess = {
+                    viewModel.allFilesAccessIntent()?.let { context.startActivity(it) }
+                },
+                onDismissMessages = viewModel::dismissMessages,
+            )
+
+            AppDestination.RUNTIME -> NativeEngineRoute(
+                onOpenDiagnostics = viewModel::openDiagnostics,
+            )
+
+            AppDestination.SETTINGS -> GlobalSettingsRoute(appVersion = appVersion)
         }
     }
 }
 
+/**
+ * Armazón de la aplicación: riel a la izquierda y contenido a la derecha.
+ *
+ * El fondo lo pone aquí y no cada pantalla, para que la transición entre destinos
+ * no muestre un destello del color por defecto de Compose.
+ */
 @Composable
-fun NexoraHomeScreen(
-    uiState: ScannerUiState,
-    deviceInfo: DeviceInfo?,
-    onOpenGame: (String) -> Unit,
-    onPlayGame: (Game) -> Unit,
-    onScanFolder: () -> Unit,
-    onFindGames: () -> Unit,
-    onClearLibrary: () -> Unit,
-    onGrantAllFilesAccess: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onDismissMessages: () -> Unit,
+private fun NexoraShell(
+    destination: AppDestination,
+    onDestinationSelected: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable (AppDestination) -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = NexoraBackground,
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = LIBRARY_CARD_MIN_WIDTH),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { NexoraHeader() }
+        NexoraNavRail(
+            selected = destination,
+            onSelect = onDestinationSelected,
+        )
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                AppActions(
-                    onOpenSettings = onOpenSettings,
-                    onOpenDiagnostics = onOpenDiagnostics,
-                )
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(8.dp))
-                SectionHeader(title = stringResource(R.string.section_my_games))
-            }
-
-            if (uiState.games.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { EmptyGameLibrary() }
-            } else {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = stringResource(R.string.library_count, uiState.games.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NexoraTextSecondary,
-                    )
-                }
-
-                items(items = uiState.games, key = { it.id }) { game ->
-                    GameCard(
-                        game = game,
-                        onOpen = { onOpenGame(game.id) },
-                        onPlay = { onPlayGame(game) },
-                        onSettings = { onOpenGame(game.id) },
-                    )
-                }
-
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    OutlinedButton(
-                        onClick = onClearLibrary,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.library_clear),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ScanActions(
-                    isScanning = uiState.isScanning,
-                    onScanFolder = onScanFolder,
-                    onFindGames = onFindGames,
-                )
-            }
-
-            if (uiState.isScanning && uiState.progress != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ScanProgressCard(progress = uiState.progress)
-                }
-            }
-
-            if (uiState.infoMessage != null || uiState.errorMessage != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ScanMessageCard(
-                        message = uiState.infoMessage ?: uiState.errorMessage.orEmpty(),
-                        isError = uiState.errorMessage != null,
-                        onDismiss = onDismissMessages,
-                    )
-                }
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionHeader(title = stringResource(R.string.section_storage_access))
-                StorageAccessCard(
-                    state = uiState.storageAccess,
-                    onGrantAllFilesAccess = onGrantAllFilesAccess,
-                )
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(20.dp))
-                SectionHeader(title = stringResource(R.string.section_device_info))
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                if (deviceInfo == null) {
-                    DeviceInfoLoading()
-                } else {
-                    DeviceInfoCard(deviceInfo = deviceInfo)
-                }
+        Box(modifier = Modifier.fillMaxHeight().weight(1f)) {
+            AnimatedContent(
+                targetState = destination,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "destination",
+            ) { target ->
+                content(target)
             }
         }
     }
 }
 
 /**
- * Accesos directos a "Ajustes" y "Diagnóstico" en la cabecera.
+ * Versión de la aplicación tal como la declara el `PackageManager`.
  *
- * Fase 7: estos dos botones reemplazan la antigua fila de iconos mudos.
+ * Se lee en vez de usar `BuildConfig` para no depender de que
+ * `buildConfig = true` esté activado en el módulo.
  */
-@Composable
-private fun AppActions(
-    onOpenSettings: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Outlined.Settings, contentDescription = null)
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(stringResource(R.string.action_open_settings))
-        }
-        OutlinedButton(onClick = onOpenDiagnostics, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Outlined.Memory, contentDescription = null)
-            Spacer(modifier = Modifier.size(6.dp))
-            Text(stringResource(R.string.action_open_diagnostics))
-        }
-    }
-}
-
-@Composable
-private fun NexoraHeader(
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = "NEXORA",
-            style = MaterialTheme.typography.displayLarge,
-            color = NexoraTextPrimary,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = stringResource(R.string.app_subtitle),
-            style = NexoraSubtitleTextStyle,
-            color = NexoraTextSecondary,
-        )
-    }
-}
-
-@Composable
-private fun ScanActions(
-    isScanning: Boolean,
-    onScanFolder: () -> Unit,
-    onFindGames: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Button(
-            onClick = onScanFolder,
-            enabled = !isScanning,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = NexoraAccent,
-                contentColor = NexoraBackground,
-                disabledContainerColor = NexoraAccentMuted,
-                disabledContentColor = NexoraTextSecondary,
-            ),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.FolderOpen,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.size(10.dp))
-            Text(
-                text = stringResource(R.string.action_scan_folder),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OutlinedButton(
-            onClick = onFindGames,
-            enabled = !isScanning,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.size(10.dp))
-            Text(
-                text = stringResource(R.string.action_find_games),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScanMessageCard(
-    message: String,
-    isError: Boolean,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    NexoraCard(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isError) NexoraWarning else NexoraTextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.size(10.dp))
-            OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(10.dp)) {
-                Text(text = "OK", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyGameLibrary(
-    modifier: Modifier = Modifier,
-) {
-    NexoraCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.SportsEsports,
-                contentDescription = null,
-                tint = NexoraAccent,
-                modifier = Modifier.size(44.dp),
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.library_empty_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = NexoraTextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.library_empty_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = NexoraTextSecondary,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DeviceInfoLoading(
-    modifier: Modifier = Modifier,
-) {
-    NexoraCard(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.device_info_loading),
-            style = MaterialTheme.typography.bodyMedium,
-            color = NexoraTextSecondary,
-        )
-    }
-}
-
-@Composable
-private fun DeviceInfoCard(
-    deviceInfo: DeviceInfo,
-    modifier: Modifier = Modifier,
-) {
-    NexoraCard(modifier = modifier.fillMaxWidth()) {
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_device),
-            value = "${deviceInfo.manufacturer} ${deviceInfo.model}",
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_android),
-            value = "${deviceInfo.androidVersion} (API ${deviceInfo.apiLevel})",
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_architecture),
-            value = deviceInfo.primaryAbi,
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_cpu_cores),
-            value = deviceInfo.cpuCoreCount.toString(),
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_gpu),
-            value = if (deviceInfo.gpuVendor == GpuVendor.UNKNOWN) {
-                stringResource(R.string.device_info_unknown)
-            } else {
-                deviceInfo.gpuVendor.label
-            },
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_gl_es),
-            value = formatGlEsVersion(deviceInfo.glEsVersion),
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        Spacer(modifier = Modifier.height(10.dp))
-
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_total_memory),
-            value = formatGigabytes(deviceInfo.totalMemoryBytes),
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_available_memory),
-            value = formatGigabytes(deviceInfo.availableMemoryBytes),
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_tier),
-            value = DeviceTier.of(deviceInfo).label,
-        )
-        DeviceInfoRow(
-            label = stringResource(R.string.device_info_low_ram),
-            value = stringResource(
-                if (deviceInfo.isLowRamDevice) {
-                    R.string.profile_value_yes
-                } else {
-                    R.string.profile_value_no
-                },
-            ),
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Outlined.Memory,
-                contentDescription = null,
-                tint = NexoraWarning,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(
-                text = stringResource(R.string.runtime_not_integrated),
-                style = MaterialTheme.typography.bodySmall,
-                color = NexoraTextSecondary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun DeviceInfoRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = NexoraTextSecondary,
-        )
-        Spacer(modifier = Modifier.size(12.dp))
-        Box(modifier = Modifier.weight(1f, fill = false)) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = NexoraTextPrimary,
-                textAlign = TextAlign.End,
-            )
-        }
-    }
-}
-
-private fun formatGigabytes(bytes: Long): String {
-    if (bytes <= 0L) return "-"
-    return String.format("%.2f GB", bytes / BYTES_PER_GIGABYTE)
-}
-
-private fun formatGlEsVersion(version: Int): String = if (version <= 0) {
-    "-"
-} else {
-    "${version shr 16}.${version and 0xFFFF}"
-}
-
-@Preview(showBackground = true, widthDp = 420, heightDp = 1100)
-@Composable
-private fun NexoraHomeScreenPreview() {
-    NexoraTheme {
-        NexoraHomeScreen(
-            uiState = ScannerUiState(),
-            deviceInfo = null,
-            onOpenGame = {},
-            onPlayGame = {},
-            onScanFolder = {},
-            onFindGames = {},
-            onClearLibrary = {},
-            onGrantAllFilesAccess = {},
-            onOpenSettings = {},
-            onOpenDiagnostics = {},
-            onDismissMessages = {},
-        )
-    }
-}
+private fun readAppVersion(context: Context): String = runCatching {
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+}.getOrNull().orEmpty().ifBlank { "0.0.0" }

@@ -35,6 +35,9 @@ import com.nexora.android.runtime.data.local.RuntimeConfigEntity
  * juego pueda usar el perfil "Mouse RTS (Solo Clics)" y elegir entre toque
  * directo y trackpad (Fase 15).
  *
+ * Versión 7: `global_preferences` gana `brightness` y `ramGb`, los dos ajustes
+ * de la pantalla de Ajustes Globales rediseñada (Fase 16).
+ *
  * Las migraciones son **manuales** y aditivas: cada fase crea tablas nuevas
  * sin tocar las anteriores. Una base de datos de la versión 3 sigue teniendo
  * su biblioteca, su icono, su perfil y su HUD al actualizarse a 5.
@@ -53,7 +56,7 @@ import com.nexora.android.runtime.data.local.RuntimeConfigEntity
         AudioSettingsEntity::class,
         GlobalPreferencesEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class NexoraDatabase : RoomDatabase() {
@@ -173,6 +176,26 @@ abstract class NexoraDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Fase 16: brillo de ventana y RAM asignada.
+         *
+         * Las dos columnas llevan `DEFAULT` para que una instalación anterior
+         * arranque con brillo completo y 4 GB, que es el valor con el que se
+         * comportaba hasta ahora.
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `global_preferences` ADD COLUMN " +
+                        "`brightness` REAL NOT NULL DEFAULT 1.0",
+                )
+                db.execSQL(
+                    "ALTER TABLE `global_preferences` ADD COLUMN " +
+                        "`ramGb` INTEGER NOT NULL DEFAULT 4",
+                )
+            }
+        }
+
         @Volatile
         private var instance: NexoraDatabase? = null
 
@@ -196,6 +219,7 @@ abstract class NexoraDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
+                        MIGRATION_6_7,
                     )
                     .build()
                     .also { created -> instance = created }

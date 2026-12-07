@@ -180,6 +180,7 @@ cat > "$ASSETS/manifest.txt" <<EOF
 #   sha256     huella del asset, verificada antes de escribir nada
 #   size       tamaño del asset en bytes
 #   executable true = se marca el ejecutable principal como ejecutable
+#   version    version del componente, para mostrarla en la interfaz
 #
 # Origen: Winlator ${WINLATOR_VERSION} (brunodev85/winlator), GPLv3.
 # Wine: LGPL-2.1+. Box64: MIT. Ver RUNTIME-SOURCE.txt.
@@ -187,6 +188,7 @@ cat > "$ASSETS/manifest.txt" <<EOF
 version=10
 
 [box64]
+version=${BOX_VERSION}
 asset=box64/box64-${BOX_VERSION}-arm64.tgz
 target=box64
 archive=true
@@ -196,6 +198,7 @@ sha256=$(sha_of "$BOX_OUT")
 size=$(size_of "$BOX_OUT")
 
 [wine]
+version=${WINLATOR_VERSION}
 asset=wine/wine-${WINLATOR_VERSION}-arm64.tgz
 target=wine
 archive=true
@@ -205,6 +208,7 @@ sha256=$(sha_of "$WINE_OUT")
 size=$(size_of "$WINE_OUT")
 
 [tools]
+version=${WINLATOR_VERSION}
 # wineboot/wineserver viven dentro del árbol de Wine, ya extraído por [wine].
 asset=wine/wine-${WINLATOR_VERSION}-arm64.tgz
 target=wine
