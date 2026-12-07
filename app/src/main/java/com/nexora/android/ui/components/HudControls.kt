@@ -36,6 +36,7 @@ import com.nexora.android.control.model.ControlAction
 import com.nexora.android.control.model.ControlKind
 import com.nexora.android.control.model.DPAD_DIRECTIONS
 import com.nexora.android.control.model.HudControl
+import com.nexora.android.engine.input.ClickMode
 import com.nexora.android.engine.input.InputEvent
 import com.nexora.android.engine.input.KeyStroke
 import com.nexora.android.engine.input.Vec2
@@ -46,6 +47,7 @@ import com.nexora.android.ui.theme.NexoraBorder
 import com.nexora.android.ui.theme.NexoraSurfaceElevated
 import com.nexora.android.ui.theme.NexoraTextDisabled
 import com.nexora.android.ui.theme.NexoraTextPrimary
+import com.nexora.android.ui.theme.NexoraWarning
 
 /**
  * Cuerpo de un botón del HUD, según el tipo de control que sea.
@@ -62,6 +64,8 @@ fun HudControlBody(
     onEvent: (InputEvent) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    clickMode: ClickMode = ClickMode.LEFT,
+    onToggleClickMode: () -> Unit = {},
 ) {
     val action = control.action
 
@@ -100,6 +104,64 @@ fun HudControlBody(
             enabled = enabled,
             onPan = { delta -> onEvent(InputEvent.CameraPan(delta)) },
             modifier = modifier,
+        )
+
+        ControlKind.CLICK_MODE -> HudClickModeButton(
+            mode = clickMode,
+            enabled = enabled,
+            onToggle = onToggleClickMode,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * Botón que alterna entre clic izquierdo y derecho.
+ *
+ * Se distingue del resto por el color: en derecho se pinta en ámbar, porque
+ * confundir el modo en un RTS significa dar una orden de ataque donde se quería
+ * seleccionar. El texto es corto ("IZQ" / "DER") porque el botón es pequeño a
+ * propósito y el jugador lo mira de reojo.
+ */
+@Composable
+fun HudClickModeButton(
+    mode: ClickMode,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val isRight = mode == ClickMode.RIGHT
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(mode) { watchPress(onToggle, {}) }
+                } else {
+                    Modifier
+                },
+            )
+            .background(
+                color = if (isRight) {
+                    NexoraWarning.copy(alpha = 0.30f)
+                } else {
+                    NexoraSurfaceElevated.copy(alpha = 0.60f)
+                },
+                shape = CircleShape,
+            )
+            .border(
+                width = 2.dp,
+                color = if (isRight) NexoraWarning else NexoraBorder,
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = mode.shortLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isRight) NexoraWarning else NexoraTextPrimary,
+            textAlign = TextAlign.Center,
         )
     }
 }

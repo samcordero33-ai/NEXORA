@@ -2,6 +2,7 @@ package com.nexora.android.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import com.nexora.android.R
 import com.nexora.android.control.model.ControlAction
 import com.nexora.android.control.model.ControlLayout
+import com.nexora.android.control.model.ControlPreset
 import com.nexora.android.control.model.HudControl
+import com.nexora.android.engine.input.PointerMode
 import com.nexora.android.ui.components.ControlActionChips
 import com.nexora.android.ui.components.TouchControlsOverlay
 import com.nexora.android.ui.theme.NexoraAccent
@@ -86,6 +89,8 @@ fun ControlEditorScreen(
     onReset: () -> Unit,
     onOpacityChange: (Float) -> Unit,
     onDragBoxChange: (Boolean) -> Unit,
+    onPresetChange: (ControlPreset) -> Unit,
+    onPointerModeChange: (PointerMode) -> Unit,
     onMoveControl: (ControlAction, Float, Float) -> Unit,
     onResizeControl: (ControlAction, Float) -> Unit,
     onToggleVisibility: (ControlAction) -> Unit,
@@ -124,6 +129,9 @@ fun ControlEditorScreen(
                 onSelectAction = { selectedAction = it },
                 onMoveControl = onMoveControl,
                 onEvent = { event -> eventLog.record(event.describe()) },
+                // En el editor no se desplaza la cámara por bordes: el registro
+                // de eventos se llenaría de paneos que el usuario no ha pedido.
+                allowEdgeScroll = false,
             )
         }
 
@@ -134,6 +142,41 @@ fun ControlEditorScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
+            Text(
+                text = stringResource(R.string.controls_label_preset),
+                style = MaterialTheme.typography.labelMedium,
+                color = NexoraTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                ControlPreset.ALL.forEach { preset ->
+                    EditorChip(
+                        label = preset.label,
+                        isSelected = preset == layout.preset,
+                        onClick = {
+                            // Al cambiar de perfil desaparecen botones: si había
+                            // uno seleccionado, el panel de ajustes se quedaría
+                            // apuntando a una acción que ya no existe.
+                            selectedAction = null
+                            onPresetChange(preset)
+                        },
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = layout.preset.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = NexoraTextSecondary,
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             ModeRow(
                 isTesting = isTesting,
                 onModeChange = { testing ->
@@ -173,7 +216,9 @@ fun ControlEditorScreen(
                         .horizontalScroll(rememberScrollState()),
                 ) {
                     ControlActionChips(
-                        actions = ControlAction.ALL,
+                        // Solo los botones que existen en el perfil elegido: un
+                        // chip de una acción ausente no tendría nada que mover.
+                        actions = layout.preset.actions,
                         selected = selectedAction,
                         onSelect = { action ->
                             selectedAction = if (selectedAction == action) null else action
@@ -213,6 +258,31 @@ fun ControlEditorScreen(
                 label = stringResource(R.string.controls_label_dragbox),
                 checked = layout.dragBoxEnabled,
                 onCheckedChange = onDragBoxChange,
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = stringResource(R.string.controls_label_pointer),
+                style = MaterialTheme.typography.labelMedium,
+                color = NexoraTextSecondary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                PointerMode.entries.forEach { mode ->
+                    EditorChip(
+                        label = mode.label,
+                        isSelected = mode == layout.pointerMode,
+                        onClick = { onPointerModeChange(mode) },
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = layout.pointerMode.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = NexoraTextSecondary,
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -372,6 +442,40 @@ private fun ModeButton(
     }
 }
 
+/**
+ * Chip de selección del editor.
+ *
+ * Se distingue de [ModeButton] en que no lleva contenedor de botón: los presets
+ * y los modos de puntero son listas cortas donde el estado se lee mejor como
+ * etiqueta resaltada que como botón.
+ */
+@Composable
+private fun EditorChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (isSelected) NexoraBackground else NexoraTextPrimary,
+        modifier = modifier
+            .background(
+                color = if (isSelected) NexoraAccent else NexoraSurface,
+                shape = shape,
+            )
+            .border(
+                width = 1.dp,
+                color = if (isSelected) NexoraAccent else NexoraBorder,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
 /** Ajustes del botón seleccionado: tamaño, visibilidad y posición. */
 @Composable
 private fun SelectedControlPanel(
@@ -510,13 +614,15 @@ private fun SnapshotStateList<String>.record(entry: String) {
 private fun ControlEditorScreenPreview() {
     NexoraTheme {
         ControlEditorScreen(
-            gameName = "Age of Empires II",
-            layout = ControlLayout.defaults("preview"),
+            gameName = "La Batalla por la Tierra Media II",
+            layout = ControlLayout.defaults("preview", ControlPreset.MOUSE_RTS_CLICKS),
             onBack = {},
             onSave = {},
             onReset = {},
             onOpacityChange = {},
             onDragBoxChange = {},
+            onPresetChange = {},
+            onPointerModeChange = {},
             onMoveControl = { _, _, _ -> },
             onResizeControl = { _, _ -> },
             onToggleVisibility = {},

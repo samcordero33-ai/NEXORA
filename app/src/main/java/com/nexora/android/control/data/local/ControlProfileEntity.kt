@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.nexora.android.control.model.ControlAction
 import com.nexora.android.control.model.ControlLayout
+import com.nexora.android.control.model.ControlPreset
 import com.nexora.android.control.model.HudControl
+import com.nexora.android.engine.input.PointerMode
 
 /**
  * Ajustes del HUD táctil de un juego (Fase 5).
@@ -20,6 +22,19 @@ data class ControlProfileEntity(
     @PrimaryKey
     @ColumnInfo(name = "gameId")
     val gameId: String,
+
+    /**
+     * Perfil de fábrica elegido ("classic", "mouse_rts_clicks"…).
+     *
+     * Se guarda como texto y no como ordinal porque un enum reordenado en una
+     * versión futura convertiría el perfil de todo el mundo en otro distinto.
+     */
+    @ColumnInfo(name = "presetId", defaultValue = "classic")
+    val presetId: String,
+
+    /** Cómo se mueve el cursor: "direct" o "trackpad". */
+    @ColumnInfo(name = "pointerMode", defaultValue = "direct")
+    val pointerMode: String,
 
     @ColumnInfo(name = "overlayOpacity")
     val overlayOpacity: Float,
@@ -43,6 +58,7 @@ fun layoutFrom(
     profile: ControlProfileEntity?,
     buttons: List<ControlButtonEntity>,
 ): ControlLayout {
+    val preset = ControlPreset.fromId(profile?.presetId)
     val byAction = buttons.mapNotNull { entity ->
         ControlAction.fromId(entity.actionId)?.let { action ->
             action to HudControl(
@@ -57,9 +73,15 @@ fun layoutFrom(
 
     return ControlLayout(
         gameId = gameId,
-        overlayOpacity = profile?.overlayOpacity ?: ControlLayout.DEFAULT_OPACITY,
-        dragBoxEnabled = profile?.dragBoxEnabled ?: true,
-        controls = ControlAction.ALL.map { action ->
+        preset = preset,
+        // El modo de puntero nace del preset, pero si la fila trae uno guardado
+        // se respeta: el jugador puede preferir trackpad dentro de un perfil
+        // pensado para toque directo.
+        pointerMode = profile?.pointerMode?.let { PointerMode.fromId(it) }
+            ?: preset.pointerMode,
+        overlayOpacity = profile?.overlayOpacity ?: preset.overlayOpacity,
+        dragBoxEnabled = profile?.dragBoxEnabled ?: preset.dragBoxEnabled,
+        controls = preset.actions.map { action ->
             byAction[action] ?: HudControl.defaultOf(action)
         },
         updatedAtMillis = profile?.updatedAt ?: 0L,
@@ -71,6 +93,8 @@ fun ControlLayout.toEntities(updatedAt: Long): Pair<ControlProfileEntity, List<C
     val clamped = clamped()
     val profile = ControlProfileEntity(
         gameId = clamped.gameId,
+        presetId = clamped.preset.id,
+        pointerMode = clamped.pointerMode.id,
         overlayOpacity = clamped.overlayOpacity,
         dragBoxEnabled = clamped.dragBoxEnabled,
         updatedAt = updatedAt,

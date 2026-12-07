@@ -53,9 +53,31 @@ class TouchGestureInterpreter(
     var cursor: Vec2? = null
         private set
 
+    /**
+     * Tamaño de la superficie de juego, en píxeles.
+     *
+     * Solo se usa en [PointerMode.TRACKPAD], donde el cursor se mueve por
+     * acumulación y sin tope podría salirse del mapa para siempre. La capa
+     * táctil lo actualiza al medir su propio lienzo; si queda en `null` no se
+     * recorta nada, que es lo que quieren las pruebas que no dibujan.
+     */
+    var surfaceBounds: Vec2? = null
+
+    /**
+     * Si el toque simple debe enviar clic **derecho** en vez de izquierdo.
+     *
+     * Es el estado del botón "Clic" del perfil de solo ratón: el jugador lo
+     * alterna con el pulgar y el resto de gestos lo respetan sin tener que
+     * reconstruir el intérprete.
+     */
+    var primaryIsSecondary: Boolean = false
+
     /** Dedos que el intérprete está siguiendo ahora mismo. */
     val trackedPointerCount: Int
         get() = pointers.size
+
+    private val isTrackpad: Boolean
+        get() = config.pointerMode == PointerMode.TRACKPAD
 
     /**
      * Un dedo toca la pantalla.
@@ -74,8 +96,22 @@ class TouchGestureInterpreter(
                 selectionAnchor = position
                 selectionBox = null
                 multiTouchMode = MultiTouchMode.NONE
-                cursor = position
-                listOf(InputEvent.CursorMove(position))
+                if (isTrackpad) {
+                    // En modo trackpad el dedo no arrastra el cursor hasta el
+                    // punto tocado: se apoya donde sea y empuja desde ahí. Solo
+                    // la primera vez se coloca el cursor, para que no aparezca
+                    // en una esquina perdida.
+                    val current = cursor
+                    if (current == null) {
+                        cursor = clampToSurface(position)
+                        listOf(InputEvent.CursorMove(cursor!!))
+                    } else {
+                        emptyList()
+                    }
+                } else {
+                    cursor = position
+                    listOf(InputEvent.CursorMove(position))
+                }
             }
 
             2 -> {
@@ -99,6 +135,7 @@ class TouchGestureInterpreter(
     /** Un dedo se mueve por la pantalla. */
     fun onPointerMove(id: Long, position: Vec2, nowMs: Long): List<InputEvent> {
         val pointer = pointers[id] ?: return emptyList()
+        val previous = pointer.position
         pointer.position = position
         val travel = (position - pointer.startPosition).length()
         if (travel > config.touchSlopPx) pointer.movedBeyondSlop = true
@@ -107,6 +144,10 @@ class TouchGestureInterpreter(
 
         when (pointers.size) {
             1 -> {
+                if (isTrackpad) {
+                    return trackpadMove(pointer, previous, position, nowMs)
+                }
+
                 if (!longPressDelivered &&
                     !pointer.movedBeyondSlop &&
                     nowMs - pointer.startTimeMs >= config.longPressMs
@@ -210,14 +251,23 @@ class TouchGestureInterpreter(
             }
 
             1 -> {
-                if (!longPressDelivered && !releaseSuppressed) {
+                if (isTrackpad) {
+                    // En trackpad, arrastrar solo mueve el cursor: soltar no
+                    // hace clic, igual que en el panel táctil de un portátil.
+                    // El clic sale del toque sin desplazamiento.
+                    if (!longPressDelivered && !releaseSuppressed && !pointer.movedBeyondSlop) {
+                        val at = cursor ?: position
+                        events += InputEvent.CursorMove(at)
+                        events += clickAt(at)
+                    }
+                } else if (!longPressDelivered && !releaseSuppressed) {
                     val box = selectionBox
                     if (box != null) {
                         events += InputEvent.SelectionRect(box.start, position)
                     } else {
                         cursor = position
                         events += InputEvent.CursorMove(position)
-                        events += InputEvent.PrimaryClick(position)
+                        events += clickAt(position)
                     }
                 }
             }
@@ -254,6 +304,65 @@ class TouchGestureInterpreter(
     fun reset() {
         onCancel()
         cursor = null
+    }
+
+    /**
+     * Clic en [position] con el botón que el jugador tenga elegido.
+     *
+     * Centralizarlo aquí es lo que permite que el botón "Clic" del HUD cambie
+     * el significado del toque sin duplicar la máquina de estados: hay un solo
+     * sitio que decide izquierdo o derecho.
+     */
+    private fun clickAt(position: Vec2): InputEvent =
+        if (primaryIsSecondary) {
+            InputEvent.SecondaryClick(position)
+        } else {
+            InputEvent.PrimaryClick(position)
+        }
+
+    /**
+     * Movimiento de un dedo en modo trackpad: el cursor se desplaza **lo que se
+     * mueve el dedo**, multiplicado por la sensibilidad, no salta al punto.
+     */
+    private fun trackpadMove(
+        pointer: TrackedPointer,
+        previous: Vec2,
+        position: Vec2,
+        nowMs: Long,
+    ): List<InputEvent> {
+        val events = mutableListOf<InputEvent>()
+
+        if (!longPressDelivered &&
+            !pointer.movedBeyondSlop &&
+            nowMs - pointer.startTimeMs >= config.longPressMs
+        ) {
+            // Mantener pulsado sin mover sigue siendo clic derecho: es la forma
+            // de dar una orden sin cambiar de modo.
+            longPressDelivered = true
+            releaseSuppressed = true
+            val at = cursor ?: position
+            events += InputEvent.CursorMove(at)
+            events += InputEvent.SecondaryClick(at)
+            return events
+        }
+
+        if (pointer.movedBeyondSlop) {
+            val base = cursor ?: previous
+            val moved = base + (position - previous) * config.trackpadSensitivity
+            cursor = clampToSurface(moved)
+            events += InputEvent.CursorMove(cursor!!)
+        }
+
+        return events
+    }
+
+    /** Sujeta el cursor al lienzo cuando se conoce su tamaño. */
+    private fun clampToSurface(point: Vec2): Vec2 {
+        val bounds = surfaceBounds ?: return point
+        return Vec2(
+            x = point.x.coerceIn(0f, bounds.x),
+            y = point.y.coerceIn(0f, bounds.y),
+        )
     }
 
     private fun clearTransientState() {

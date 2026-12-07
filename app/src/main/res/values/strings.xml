@@ -96,6 +96,8 @@
     <string name="controls_label_visible">Botones visibles</string>
     <string name="controls_visible_value">%1$d de %2$d</string>
     <string name="controls_label_dragbox">Recuadro de selección al arrastrar</string>
+    <string name="controls_label_preset">Perfil de control</string>
+    <string name="controls_label_pointer">Movimiento del cursor</string>
     <string name="controls_action_edit">Editar controles</string>
     <string name="controls_runtime_note">El HUD se dibujará sobre el juego cuando el runtime esté integrado. Todavía no se lanza ningún ejecutable.</string>
     <string name="controls_editor_title">Controles</string>

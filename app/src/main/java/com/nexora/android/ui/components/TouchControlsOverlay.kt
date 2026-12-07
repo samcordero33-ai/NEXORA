@@ -27,12 +27,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nexora.android.control.model.ControlAction
 import com.nexora.android.control.model.ControlLayout
+import com.nexora.android.engine.input.ClickMode
+import com.nexora.android.engine.input.EdgeScrollController
 import com.nexora.android.engine.input.GestureConfig
 import com.nexora.android.engine.input.InputEvent
+import com.nexora.android.engine.input.PointerMode
 import com.nexora.android.engine.input.TouchGestureInterpreter
 import com.nexora.android.engine.input.Vec2
 import com.nexora.android.ui.theme.NexoraAccent
 import com.nexora.android.ui.theme.NexoraTextDisabled
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
@@ -56,6 +60,9 @@ import kotlin.math.abs
  * @param onMoveControl Desplazamiento **normalizado** de un botón (fracción del
  *   ancho y del alto de la superficie).
  * @param onEvent Cada gesto o pulsación que produce la capa.
+ * @param allowEdgeScroll Si la cámara puede desplazarse por acercar el cursor a
+ *   los bordes. El editor lo desactiva: allí el registro de eventos se llenaría
+ *   de paneos que nadie ha pedido.
  */
 @Composable
 fun TouchControlsOverlay(
@@ -67,16 +74,31 @@ fun TouchControlsOverlay(
     onSelectAction: (ControlAction?) -> Unit = {},
     onMoveControl: (ControlAction, Float, Float) -> Unit = { _, _, _ -> },
     onEvent: (InputEvent) -> Unit = {},
+    allowEdgeScroll: Boolean = true,
 ) {
-    // El intérprete se recrea si cambia el ajuste del recuadro: sus umbrales
-    // dependen de él y no merece la pena mutarlos en caliente.
-    val interpreter = remember(layout.dragBoxEnabled) {
-        TouchGestureInterpreter(GestureConfig(dragBoxEnabled = layout.dragBoxEnabled))
+    // El intérprete se recrea si cambia el ajuste del recuadro o el modo de
+    // puntero: sus umbrales dependen de ellos y no merece la pena mutarlos en
+    // caliente.
+    val interpreter = remember(layout.dragBoxEnabled, layout.pointerMode) {
+        TouchGestureInterpreter(
+            GestureConfig(
+                dragBoxEnabled = layout.dragBoxEnabled,
+                pointerMode = layout.pointerMode,
+            ),
+        )
     }
 
     var selectionBox by remember { mutableStateOf<InputEvent.SelectionRect?>(null) }
     var cursor by remember { mutableStateOf<Vec2?>(null) }
     var latchedActions by remember { mutableStateOf(emptySet<ControlAction>()) }
+
+    // Estado del botón "Clic". Vive en la capa táctil y no en el intérprete
+    // porque es interfaz: el intérprete solo necesita saber el resultado.
+    var clickMode by remember { mutableStateOf(ClickMode.LEFT) }
+
+    LaunchedEffect(clickMode) {
+        interpreter.primaryIsSecondary = clickMode == ClickMode.RIGHT
+    }
 
     LaunchedEffect(gesturesEnabled) {
         if (!gesturesEnabled) {
@@ -89,6 +111,45 @@ fun TouchControlsOverlay(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val baseSize = minOf(maxWidth, maxHeight)
         val density = LocalDensity.current
+
+        val surfacePx = Vec2(
+            with(density) { maxWidth.toPx() },
+            with(density) { maxHeight.toPx() },
+        )
+
+        // El intérprete necesita el tamaño para no dejar el cursor fuera del
+        // lienzo en modo trackpad.
+        LaunchedEffect(interpreter, surfacePx) {
+            interpreter.surfaceBounds = surfacePx
+        }
+
+        // Desplazamiento de cámara por bordes: un latido a ~60 Hz mientras el
+        // cursor esté en la franja sensible. Va en un efecto y no en el bucle de
+        // punteros porque tiene que seguir moviendo aunque el dedo esté quieto.
+        LaunchedEffect(
+            interpreter,
+            gesturesEnabled,
+            layout.edgeScrollEnabled,
+            allowEdgeScroll,
+            surfacePx,
+        ) {
+            if (!gesturesEnabled || !layout.edgeScrollEnabled || !allowEdgeScroll) {
+                return@LaunchedEffect
+            }
+            val controller = EdgeScrollController()
+            while (true) {
+                delay(EDGE_SCROLL_FRAME_MS)
+                val delta = controller.update(
+                    cursor = interpreter.cursor,
+                    surface = surfacePx,
+                    nowMs = System.nanoTime() / 1_000_000L,
+                )
+                if (delta.length() >= EDGE_SCROLL_MIN_PX) {
+                    onEvent(InputEvent.CameraPan(delta))
+                }
+            }
+        }
+
         val buttonRects = layout.visibleControls.map { control ->
             val buttonSize = baseSize * control.size
             val leftPx = with(density) {
@@ -185,6 +246,8 @@ fun TouchControlsOverlay(
                     control = control,
                     enabled = !editable,
                     isLatched = control.action in latchedActions,
+                    clickMode = clickMode,
+                    onToggleClickMode = { clickMode = clickMode.toggled() },
                     onLatchChange = { latched ->
                         latchedActions = if (latched) {
                             latchedActions + control.action
@@ -261,3 +324,9 @@ private suspend fun PointerInputScope.interpretGestures(
         }
     }
 }
+
+/** Periodo del latido del desplazamiento por bordes, en milisegundos (~60 Hz). */
+private const val EDGE_SCROLL_FRAME_MS = 16L
+
+/** Por debajo de este desplazamiento no merece la pena enviar un evento. */
+private const val EDGE_SCROLL_MIN_PX = 0.5f

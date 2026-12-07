@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -237,6 +238,8 @@ fun GameRunnerScreen(
                 isRunning = isRunning,
                 onGesture = onGesture,
                 onViewportChange = onViewportChange,
+                onToggleHud = onToggleHud,
+                onToggleMonitor = onToggleMonitor,
                 onExitFullscreen = { onToggleFullscreen(false) },
             )
         } else {
@@ -383,8 +386,12 @@ private fun FullscreenStage(
     isRunning: Boolean,
     onGesture: (InputEvent) -> Unit,
     onViewportChange: (Float, Float) -> Unit,
+    onToggleHud: (Boolean) -> Unit,
+    onToggleMonitor: (Boolean) -> Unit,
     onExitFullscreen: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -402,12 +409,106 @@ private fun FullscreenStage(
             fullscreen = true,
         )
 
-        FullscreenToggleButton(
-            fullscreen = true,
-            onClick = onExitFullscreen,
+        // Menú superior. En pantalla completa no hay barras del sistema ni
+        // columna donde colgar los interruptores, así que el control del HUD se
+        // esconde detrás de un botón: si estuviera siempre visible, taparía el
+        // mapa justo en la esquina que el jugador usa para desplazar la cámara.
+        Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            if (menuOpen) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StageToggleChip(
+                        label = "HUD",
+                        on = uiState.hudVisible,
+                        onClick = { onToggleHud(!uiState.hudVisible) },
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    StageToggleChip(
+                        label = "Monitor",
+                        on = uiState.monitorVisible,
+                        onClick = { onToggleMonitor(!uiState.monitorVisible) },
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StageIconButton(
+                    icon = Icons.Outlined.Menu,
+                    description = if (menuOpen) "Cerrar menú" else "Menú del juego",
+                    active = menuOpen,
+                    onClick = { menuOpen = !menuOpen },
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                FullscreenToggleButton(
+                    fullscreen = true,
+                    onClick = onExitFullscreen,
+                )
+            }
+        }
+    }
+}
+
+/** Interruptor compacto del menú superior en pantalla completa. */
+@Composable
+private fun StageToggleChip(
+    label: String,
+    on: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(
+                width = 1.dp,
+                color = if (on) NexoraAccent.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.18f),
+                shape = RoundedCornerShape(20.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (on) NexoraAccent else Color.White.copy(alpha = 0.75f),
+        )
+    }
+}
+
+/** Botón redondo semitransparente del menú superior. */
+@Composable
+private fun StageIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.25f))
+            .border(
+                width = 1.dp,
+                color = if (active) {
+                    NexoraAccent.copy(alpha = 0.80f)
+                } else {
+                    Color.White.copy(alpha = 0.20f)
+                },
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = if (active) NexoraAccent else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }

@@ -1,5 +1,7 @@
 package com.nexora.android.control.model
 
+import com.nexora.android.engine.input.PointerMode
+
 /**
  * Un botón flotante del HUD, ya colocado.
  *
@@ -38,6 +40,12 @@ data class HudControl(
  * Perfil de control de un juego: cómo se ve y cómo se comporta su HUD.
  *
  * @property gameId Juego al que pertenece.
+ * @property preset Perfil de fábrica del que sale la disposición. Decide qué
+ *   botones existen, cómo se mueve el cursor y si la cámara se desplaza al
+ *   acercarse a los bordes.
+ * @property pointerMode Cómo se mueve el cursor. Nace del preset, pero se puede
+ *   cambiar sin salir de él: hay jugadores que prefieren trackpad incluso en un
+ *   RTS.
  * @property overlayOpacity Transparencia de la capa flotante, de 0 (invisible)
  *   a 1 (opaca). Se guarda porque el HUD tapa parte del juego: cada usuario
  *   encuentra su punto entre "veo los botones" y "veo el campo de batalla".
@@ -48,11 +56,17 @@ data class HudControl(
  */
 data class ControlLayout(
     val gameId: String,
-    val overlayOpacity: Float = DEFAULT_OPACITY,
-    val dragBoxEnabled: Boolean = true,
-    val controls: List<HudControl> = ControlAction.ALL.map { HudControl.defaultOf(it) },
+    val preset: ControlPreset = ControlPreset.DEFAULT,
+    val pointerMode: PointerMode = preset.pointerMode,
+    val overlayOpacity: Float = preset.overlayOpacity,
+    val dragBoxEnabled: Boolean = preset.dragBoxEnabled,
+    val controls: List<HudControl> = preset.defaultControls,
     val updatedAtMillis: Long = 0L,
 ) {
+
+    /** Si acercar el cursor a un borde desplaza la cámara. */
+    val edgeScrollEnabled: Boolean
+        get() = preset.edgeScrollEnabled
 
     /** Botones que se dibujan realmente. */
     val visibleControls: List<HudControl>
@@ -82,6 +96,32 @@ data class ControlLayout(
         return copy(controls = updated)
     }
 
+    /**
+     * Cambia de preset conservando lo que el usuario ya había ajustado.
+     *
+     * Los botones que existen en los dos perfiles (por ejemplo [ControlAction.ESCAPE])
+     * mantienen su posición y su tamaño; los que solo estaban en el anterior
+     * desaparecen y los nuevos nacen en su sitio de fábrica. La transparencia
+     * también se respeta si el usuario la había movido, porque es el ajuste que
+     * más cuesta acertar y no debería perderse al probar un perfil.
+     */
+    fun withPreset(preset: ControlPreset): ControlLayout {
+        val previous = controls.associateBy { it.action }
+        return copy(
+            preset = preset,
+            pointerMode = preset.pointerMode,
+            overlayOpacity = if (overlayOpacity == this.preset.overlayOpacity) {
+                preset.overlayOpacity
+            } else {
+                overlayOpacity
+            },
+            dragBoxEnabled = preset.dragBoxEnabled,
+            controls = preset.actions.map { action ->
+                previous[action] ?: HudControl.defaultOf(action)
+            },
+        )
+    }
+
     /** Aplica los límites a todos los botones: nadie puede quedar fuera. */
     fun clamped(): ControlLayout = copy(
         overlayOpacity = overlayOpacity.coerceIn(0f, 1f),
@@ -94,7 +134,10 @@ data class ControlLayout(
         const val MIN_SIZE = 0.06f
         const val MAX_SIZE = 0.45f
 
-        /** Disposición de fábrica de un juego. */
-        fun defaults(gameId: String): ControlLayout = ControlLayout(gameId = gameId)
+        /** Disposición de fábrica de un juego, con el preset indicado. */
+        fun defaults(
+            gameId: String,
+            preset: ControlPreset = ControlPreset.DEFAULT,
+        ): ControlLayout = ControlLayout(gameId = gameId, preset = preset)
     }
 }

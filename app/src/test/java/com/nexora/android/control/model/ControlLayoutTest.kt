@@ -4,8 +4,10 @@ import com.nexora.android.control.data.local.ControlButtonEntity
 import com.nexora.android.control.data.local.ControlProfileEntity
 import com.nexora.android.control.data.local.layoutFrom
 import com.nexora.android.control.data.local.toEntities
+import com.nexora.android.engine.input.PointerMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,11 +20,11 @@ import org.junit.Test
 class ControlLayoutTest {
 
     @Test
-    fun `la disposicion por defecto trae todas las acciones`() {
+    fun `la disposicion por defecto trae todas las acciones del perfil clasico`() {
         val layout = ControlLayout.defaults("game")
 
-        assertEquals(ControlAction.ALL.size, layout.controls.size)
-        assertEquals(ControlAction.ALL, layout.controls.map { it.action })
+        assertEquals(ControlPreset.CLASSIC, layout.preset)
+        assertEquals(ControlPreset.CLASSIC.actions, layout.controls.map { it.action })
         assertTrue(layout.controlFor(ControlAction.DPAD)?.visible == true)
         assertFalse(layout.controlFor(ControlAction.JOYSTICK)?.visible == true)
     }
@@ -48,10 +50,80 @@ class ControlLayoutTest {
 
         val updated = layout.withControl(moved)
 
-        assertEquals(ControlAction.ALL, updated.controls.map { it.action })
+        assertEquals(ControlPreset.CLASSIC.actions, updated.controls.map { it.action })
         assertEquals(0.5f, updated.controlFor(ControlAction.ATTACK_MOVE)!!.centerX)
         assertEquals(layout.controls.size, updated.controls.size)
     }
+
+    // --- Perfil "Mouse RTS (Solo Clics)" ------------------------------------
+
+    @Test
+    fun `el perfil Mouse RTS trae solo dos botones visibles`() {
+        val layout = ControlLayout.defaults("game", ControlPreset.MOUSE_RTS_CLICKS)
+
+        assertEquals(
+            listOf(ControlAction.CLICK_MODE, ControlAction.ESCAPE),
+            layout.controls.map { it.action },
+        )
+        assertEquals(2, layout.visibleCount)
+        // Sin teclado: los botones de grupo no deben existir siquiera.
+        assertEquals(null, layout.controlFor(ControlAction.CONTROL_GROUP_1))
+    }
+
+    @Test
+    fun `el perfil Mouse RTS es mas transparente y activa el desplazamiento por bordes`() {
+        val layout = ControlLayout.defaults("game", ControlPreset.MOUSE_RTS_CLICKS)
+
+        assertTrue(layout.overlayOpacity < ControlLayout.DEFAULT_OPACITY)
+        assertTrue(layout.edgeScrollEnabled)
+        assertTrue(layout.dragBoxEnabled)
+        assertEquals(PointerMode.DIRECT, layout.pointerMode)
+    }
+
+    @Test
+    fun `los dos botones del perfil RTS van a la esquina inferior derecha`() {
+        val layout = ControlLayout.defaults("game", ControlPreset.MOUSE_RTS_CLICKS)
+
+        layout.controls.forEach { control ->
+            assertTrue(
+                "${control.action.id} deberia estar a la derecha",
+                control.centerX > 0.8f,
+            )
+            assertTrue(
+                "${control.action.id} deberia estar abajo",
+                control.centerY > 0.6f,
+            )
+            // Pequeños: no pueden tapar el campo de batalla.
+            assertTrue("${control.action.id} es demasiado grande", control.size <= 0.12f)
+        }
+    }
+
+    @Test
+    fun `cambiar de perfil respeta la transparencia que el usuario ajusto`() {
+        val personalizado = ControlLayout.defaults("game")
+            .copy(overlayOpacity = 0.42f)
+
+        val cambiado = personalizado.withPreset(ControlPreset.MOUSE_RTS_CLICKS)
+
+        assertEquals(0.42f, cambiado.overlayOpacity)
+        assertEquals(ControlPreset.MOUSE_RTS_CLICKS, cambiado.preset)
+        assertEquals(
+            ControlPreset.MOUSE_RTS_CLICKS.actions,
+            cambiado.controls.map { it.action },
+        )
+    }
+
+    @Test
+    fun `cambiar de perfil con la transparencia intacta adopta la del preset`() {
+        val intacto = ControlLayout.defaults("game", ControlPreset.MOUSE_RTS_CLICKS)
+
+        val cambiado = intacto.withPreset(ControlPreset.CLASSIC)
+
+        assertEquals(ControlLayout.DEFAULT_OPACITY, cambiado.overlayOpacity)
+        assertEquals(PointerMode.DIRECT, cambiado.pointerMode)
+    }
+
+    // --- Persistencia -------------------------------------------------------
 
     @Test
     fun `una accion desconocida en la base de datos se descarta sin romper la lectura`() {
@@ -78,7 +150,7 @@ class ControlLayoutTest {
             ),
         )
 
-        assertEquals(ControlAction.ALL.size, layout.controls.size)
+        assertEquals(ControlPreset.CLASSIC.actions.size, layout.controls.size)
         assertEquals(0.4f, layout.controlFor(ControlAction.CONTROL_GROUP_1)!!.centerX)
         assertFalse(layout.controlFor(ControlAction.CONTROL_GROUP_1)!!.visible)
         assertEquals(
@@ -115,6 +187,21 @@ class ControlLayoutTest {
     }
 
     @Test
+    fun `guardar y leer conserva el perfil y el modo de puntero`() {
+        val original = ControlLayout.defaults("game", ControlPreset.MOUSE_RTS_CLICKS)
+            .copy(pointerMode = PointerMode.TRACKPAD)
+
+        val (profile, buttons) = original.toEntities(updatedAt = 7L)
+        val restored = layoutFrom("game", profile, buttons)
+
+        assertEquals(ControlPreset.MOUSE_RTS_CLICKS, restored.preset)
+        assertEquals(PointerMode.TRACKPAD, restored.pointerMode)
+        assertEquals(original.controls, restored.controls)
+        assertEquals("mouse_rts_clicks", profile.presetId)
+        assertEquals("trackpad", profile.pointerMode)
+    }
+
+    @Test
     fun `un juego sin perfil guardado usa la transparencia por defecto`() {
         val layout = layoutFrom(
             gameId = "game",
@@ -124,6 +211,7 @@ class ControlLayoutTest {
 
         assertEquals(ControlLayout.DEFAULT_OPACITY, layout.overlayOpacity)
         assertTrue(layout.dragBoxEnabled)
+        assertEquals(ControlPreset.DEFAULT, layout.preset)
     }
 
     @Test
@@ -132,6 +220,8 @@ class ControlLayoutTest {
             gameId = "game",
             profile = ControlProfileEntity(
                 gameId = "game",
+                presetId = ControlPreset.MOUSE_RTS_CLICKS.id,
+                pointerMode = PointerMode.TRACKPAD.id,
                 overlayOpacity = 0.25f,
                 dragBoxEnabled = false,
                 updatedAt = 42L,
@@ -141,7 +231,31 @@ class ControlLayoutTest {
 
         assertEquals(0.25f, layout.overlayOpacity)
         assertFalse(layout.dragBoxEnabled)
+        assertEquals(ControlPreset.MOUSE_RTS_CLICKS, layout.preset)
+        assertEquals(PointerMode.TRACKPAD, layout.pointerMode)
     }
+
+    @Test
+    fun `un preset desconocido cae al clasico en vez de romper la lectura`() {
+        val layout = layoutFrom(
+            gameId = "game",
+            profile = ControlProfileEntity(
+                gameId = "game",
+                presetId = "perfil_del_futuro",
+                pointerMode = "modo_raro",
+                overlayOpacity = 0.5f,
+                dragBoxEnabled = true,
+                updatedAt = 1L,
+            ),
+            buttons = emptyList(),
+        )
+
+        assertEquals(ControlPreset.CLASSIC, layout.preset)
+        assertEquals(PointerMode.DIRECT, layout.pointerMode)
+        assertEquals(ControlPreset.CLASSIC.actions, layout.controls.map { it.action })
+    }
+
+    // --- Identificadores ----------------------------------------------------
 
     @Test
     fun `los identificadores de accion son estables y unicos`() {
@@ -153,5 +267,26 @@ class ControlLayoutTest {
         }
         assertEquals(null, ControlAction.fromId("inventado"))
         assertEquals(null, ControlAction.fromId(null))
+    }
+
+    @Test
+    fun `los identificadores de preset son estables y unicos`() {
+        val ids = ControlPreset.ALL.map { it.id }
+
+        assertEquals(ids.size, ids.distinct().size)
+        ControlPreset.ALL.forEach { preset ->
+            assertEquals(preset, ControlPreset.fromId(preset.id))
+        }
+        assertEquals(ControlPreset.DEFAULT, ControlPreset.fromId("inventado"))
+        assertEquals(ControlPreset.DEFAULT, ControlPreset.fromId(null))
+    }
+
+    @Test
+    fun `ningun preset comparte identificador de accion con otro`() {
+        val rts = ControlPreset.MOUSE_RTS_CLICKS.actions.map { it.id }.toSet()
+        val clasico = ControlPreset.CLASSIC.actions.map { it.id }.toSet()
+
+        assertNotEquals(rts, clasico)
+        assertTrue(rts.intersect(clasico).isEmpty())
     }
 }

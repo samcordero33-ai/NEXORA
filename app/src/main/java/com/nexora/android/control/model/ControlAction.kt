@@ -19,6 +19,13 @@ enum class ControlKind {
 
     /** Palanca analógica: emite desplazamientos de cámara. */
     JOYSTICK,
+
+    /**
+     * Conmutador de botón del ratón: el toque alterna entre clic izquierdo y
+     * derecho. No emite ninguna pulsación de tecla; cambia el significado del
+     * siguiente toque en la pantalla.
+     */
+    CLICK_MODE,
 }
 
 /**
@@ -139,6 +146,40 @@ enum class ControlAction(
         // Ocupa el mismo sitio que la cruz: solo uno de los dos suele estar
         // visible, y se cambia desde el editor.
         defaultVisible = false,
+    ),
+
+    /**
+     * Alterna entre clic izquierdo y derecho.
+     *
+     * Va en la esquina inferior derecha, apilado con [ESCAPE], porque es el
+     * pulgar el que llega ahí sin soltar el dispositivo. El tamaño es menor que
+     * el de los botones de tecla a propósito: en un RTS de solo ratón estos dos
+     * botones son la única interfaz y no deben tapar el campo de batalla.
+     */
+    CLICK_MODE(
+        id = "click_mode",
+        label = "Clic",
+        kind = ControlKind.CLICK_MODE,
+        stroke = null,
+        defaultCenterX = 0.90f,
+        defaultCenterY = 0.70f,
+        defaultSize = 0.10f,
+        // Visible por defecto: esta acción solo existe en los perfiles que la
+        // incluyen, así que ocultarla aquí la dejaría invisible justo donde
+        // tiene que aparecer.
+        defaultVisible = true,
+    ),
+
+    /** Escape: abre y cierra el menú del juego, y cancela órdenes en curso. */
+    ESCAPE(
+        id = "escape",
+        label = "ESC",
+        kind = ControlKind.TAP,
+        stroke = KeyStroke(VirtualKey.ESCAPE),
+        defaultCenterX = 0.90f,
+        defaultCenterY = 0.84f,
+        defaultSize = 0.10f,
+        defaultVisible = true,
     ),
     ;
 

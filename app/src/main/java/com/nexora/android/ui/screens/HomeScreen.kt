@@ -201,6 +201,8 @@ fun NexoraHomeRoute(
                     onReset = viewModel::resetControlLayout,
                     onOpacityChange = viewModel::setOverlayOpacity,
                     onDragBoxChange = viewModel::setDragBoxEnabled,
+                    onPresetChange = viewModel::setControlPreset,
+                    onPointerModeChange = viewModel::setPointerMode,
                     onMoveControl = { action, x, y -> viewModel.moveControl(action, x, y) },
                     onResizeControl = viewModel::resizeControl,
                     onToggleVisibility = viewModel::toggleControlVisibility,

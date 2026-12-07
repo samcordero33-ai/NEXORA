@@ -31,6 +31,10 @@ import com.nexora.android.runtime.data.local.RuntimeConfigEntity
  * Versión 5: se añaden `audio_settings` (overrides de audio por juego) y
  * `global_preferences` (singleton con tema y flags) — Fase 7.
  *
+ * Versión 6: `control_profiles` gana `presetId` y `pointerMode`, para que un
+ * juego pueda usar el perfil "Mouse RTS (Solo Clics)" y elegir entre toque
+ * directo y trackpad (Fase 15).
+ *
  * Las migraciones son **manuales** y aditivas: cada fase crea tablas nuevas
  * sin tocar las anteriores. Una base de datos de la versión 3 sigue teniendo
  * su biblioteca, su icono, su perfil y su HUD al actualizarse a 5.
@@ -49,7 +53,7 @@ import com.nexora.android.runtime.data.local.RuntimeConfigEntity
         AudioSettingsEntity::class,
         GlobalPreferencesEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class NexoraDatabase : RoomDatabase() {
@@ -149,6 +153,26 @@ abstract class NexoraDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Fase 15: perfil de control y modo de puntero por juego.
+         *
+         * Las dos columnas llevan `DEFAULT` para que las filas que ya existían
+         * —los HUD que el usuario configuró a mano en la Fase 5— se queden en el
+         * perfil clásico con toque directo, que es exactamente lo que hacían.
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `control_profiles` ADD COLUMN " +
+                        "`presetId` TEXT NOT NULL DEFAULT 'classic'",
+                )
+                db.execSQL(
+                    "ALTER TABLE `control_profiles` ADD COLUMN " +
+                        "`pointerMode` TEXT NOT NULL DEFAULT 'direct'",
+                )
+            }
+        }
+
         @Volatile
         private var instance: NexoraDatabase? = null
 
@@ -166,7 +190,13 @@ abstract class NexoraDatabase : RoomDatabase() {
                     NexoraDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                    )
                     .build()
                     .also { created -> instance = created }
             }

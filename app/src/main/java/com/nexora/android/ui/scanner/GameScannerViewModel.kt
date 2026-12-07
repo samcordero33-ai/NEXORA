@@ -17,8 +17,10 @@ import com.nexora.android.engine.profile.PerformanceProfile
 import com.nexora.android.engine.profile.ProfileRecommendation
 import com.nexora.android.control.model.ControlAction
 import com.nexora.android.control.model.ControlLayout
+import com.nexora.android.control.model.ControlPreset
 import com.nexora.android.control.model.HudControl
 import com.nexora.android.control.repository.ControlLayoutRepository
+import com.nexora.android.engine.input.PointerMode
 import com.nexora.android.game.data.local.NexoraDatabase
 import com.nexora.android.game.model.Game
 import com.nexora.android.game.model.GameIconPreset
@@ -330,6 +332,29 @@ class GameScannerViewModel(
         mutableUiState.update { state ->
             val layout = state.controlLayout ?: return@update state
             state.copy(controlLayout = layout.copy(dragBoxEnabled = enabled))
+        }
+    }
+
+    /**
+     * Cambia el perfil de control del juego.
+     *
+     * El preset decide qué botones existen, así que la disposición se reconstruye
+     * conservando lo que el usuario ya había ajustado (ver
+     * [ControlLayout.withPreset]). No se guarda hasta que se pulsa "Guardar",
+     * igual que el resto del editor.
+     */
+    fun setControlPreset(preset: ControlPreset) {
+        mutableUiState.update { state ->
+            val layout = state.controlLayout ?: return@update state
+            state.copy(controlLayout = layout.withPreset(preset))
+        }
+    }
+
+    /** Cambia cómo se mueve el cursor: toque directo o trackpad. */
+    fun setPointerMode(mode: PointerMode) {
+        mutableUiState.update { state ->
+            val layout = state.controlLayout ?: return@update state
+            state.copy(controlLayout = layout.copy(pointerMode = mode))
         }
     }
 

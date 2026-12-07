@@ -42,4 +42,22 @@ data class GestureConfig(
 
     /** Multiplicador del paneo. */
     val panSensitivity: Float = 1f,
+
+    /**
+     * Cómo se mueve el cursor con el dedo.
+     *
+     * En [PointerMode.DIRECT] el cursor salta al punto tocado y el arrastre con
+     * un dedo dibuja el recuadro. En [PointerMode.TRACKPAD] el dedo mueve el
+     * cursor de forma **relativa** y el arrastre ya no dibuja nada: el recuadro
+     * de selección se sustituye por "tocar para hacer clic".
+     */
+    val pointerMode: PointerMode = PointerMode.DIRECT,
+
+    /**
+     * Cuánto avanza el cursor por cada píxel de dedo en modo trackpad.
+     *
+     * Por encima de 1 el cursor va más rápido que el dedo, que es lo que hace
+     * falta para cruzar un mapa de estrategia sin levantar la mano cinco veces.
+     */
+    val trackpadSensitivity: Float = 1.8f,
 )

@@ -1,4 +1,4 @@
-# NEXORA v0.13 — Fases 11, 12, 13 y 14
+# NEXORA v0.14 — Fases 11 a 15
 
 **Windows Gaming Runtime for Android.**
 
@@ -75,6 +75,16 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
   esquiva cargando los binarios como bibliotecas—. Con el dominio SELinux
   heredado, Wine y Box64 se ejecutan. `compileSdk` sigue en 34.
 
+- **Fase 15 (v0.14, esta versión):** **perfil "Mouse RTS (Solo Clics)"**. Un
+  preset pensado para estrategia en tiempo real que se juega solo con ratón —La
+  Batalla por la Tierra Media II, por ejemplo—. Deja la pantalla casi limpia con
+  **dos botones** en la esquina inferior derecha: uno alterna entre clic
+  izquierdo y derecho, el otro envía `ESC`. El cursor se mueve tocando el mapa
+  (modo directo) o arrastrando como en un trackpad, mantener pulsado y arrastrar
+  dibuja el recuadro de selección, y la cámara se desplaza con dos dedos o
+  acercando el cursor a los bordes. Los presets se guardan en Room (versión 6)
+  y se eligen desde el editor de controles.
+
 > **El intérprete ya está parcheado y la cadena de ejecución funciona; lo que
 > bloqueaba el arranque era el permiso de ejecución de Android, resuelto en la
 > Fase 14.**
@@ -147,6 +157,7 @@ NEXORA es una aplicación Android para ejecutar juegos de PC en móviles.
 | Captura de `stdout`/`stderr` en vivo (canal acotado, auto-scroll inteligente) | ✔ `LogStreamer` + `RuntimeLogPanel` |
 | **GameRunnerScreen** que prepara el entorno antes del render | ✔ `GameRunnerScreen` + `RuntimeViewModel` |
 | Integración del HUD táctil de la Fase 5 sobre la vista de ejecución | ✔ `TouchControlsOverlay` en `GameRunnerScreen` |
+| Perfil **Mouse RTS (Solo Clics)** con dos botones y cámara por bordes | ✔ `ControlPreset.MOUSE_RTS_CLICKS` + `EdgeScrollController` (Fase 15) |
 | Monitor flotante técnico (FPS, RAM, temperatura estimada CPU/GPU) | ✔ `RuntimeMonitorCard` + `AndroidRuntimeMonitorSource` (`Choreographer` real, temperatura **estimada**) |
 | Lanzador honesto: falla con `BinaryNotInstalledException` cuando no hay motor | ✔ `AndroidBinaryResolver` siempre devuelve `null` |
 | Migración Room aditiva 3 → 4 sin alterar datos previos | ✔ `MIGRATION_3_4` (nueva tabla, sin `ALTER`) |
@@ -1543,6 +1554,49 @@ Los únicos imports del proyecto son `android.*`, `androidx.*`,
 - **El manifiesto sube a `version=10`.** Cambia el contrato del paquete (ahora
   hay un directorio `lib/`), y el instalador compara la huella del archivo, así
   que las instalaciones antiguas se reextraen solas.
+
+## Decisiones de la Fase 15
+
+- **Un preset no es solo "qué botones se ven".** `ControlPreset` fija también
+  el modo de puntero, la transparencia inicial y si la cámara se mueve por
+  bordes. Si solo cambiara la lista de botones, el jugador tendría que ajustar
+  tres cosas más a mano cada vez que prueba un perfil, y "cambiar de perfil"
+  dejaría de ser un toque.
+- **Dos botones, no dos botones y medio.** El perfil RTS incluye exactamente
+  `CLICK_MODE` y `ESCAPE`. Los botones de grupo, `Shift` y el D-Pad siguen
+  existiendo en el perfil clásico, pero no se dibujan aquí: en un juego que solo
+  pide ratón, un `Ctrl+1` es ruido que tapa el campo de batalla.
+- **El botón de clic conmuta en vez de ser dos botones.** Un RTS necesita los
+  dos botones del ratón, pero no a la vez: se selecciona y luego se ordena. Un
+  único botón que alterna ocupa la mitad y se pulsa con el mismo pulgar. En modo
+  derecho se pinta en ámbar porque confundirlo significa dar una orden de ataque
+  donde se quería seleccionar.
+- **El estado del botón vive en la capa táctil, no en el intérprete.**
+  `TouchGestureInterpreter.primaryIsSecondary` es una propiedad mutable: el
+  intérprete no se reconstruye al cambiar de modo, así que un gesto a medias no
+  se pierde al alternar el botón.
+- **Trackpad como opción, no como obligación.** En un móvil el dedo tapa justo
+  lo que se quiere seleccionar; en una tableta el trackpad obliga a empujar el
+  cursor varias veces para cruzar el mapa. Ninguno gana siempre, así que el modo
+  es un ajuste del perfil y se guarda con él.
+- **El desplazamiento por bordes acelera con el cuadrado de la profundidad.**
+  Con una rampa lineal, rozar la franja ya lanzaba el mapa a toda velocidad y era
+  imposible colocar una unidad con precisión. Además el primer cálculo solo fija
+  la referencia temporal: abrir el HUD con el cursor en una esquina no debe
+  arrancar la cámara.
+- **El editor desactiva el desplazamiento por bordes.** Allí el registro de
+  gestos se llenaría de paneos que el usuario no ha pedido y taparía los eventos
+  que está intentando comprobar.
+- **El cursor sigue mandando aunque se levante el dedo.** Es el comportamiento
+  de escritorio: si el puntero se queda en el borde, la cámara sigue avanzando
+  hasta que se toca otro punto del mapa. La alternativa —desplazar solo mientras
+  el dedo está apoyado— obligaría a mantener pulsado justo en el borde, que en
+  modo directo además dispara un clic al soltar. Se elige lo predecible: un
+  toque en el centro detiene la cámara.
+- **Room sube a la versión 6 con `DEFAULT` en las dos columnas nuevas.** Los HUD
+  que el usuario configuró a mano en la Fase 5 se quedan en el perfil clásico con
+  toque directo, que es exactamente lo que hacían; nadie pierde su disposición al
+  actualizar.
 
 ## Decisiones de la Fase 14
 
